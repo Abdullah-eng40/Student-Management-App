@@ -1,0 +1,68 @@
+{
+  "defaultTheme": "light",
+  "colors": {
+    "light": {
+      "canvas": "#F5F5F7",
+      "surface": "#FFFFFF",
+      "text": "#1D1D1F",
+      "secondary": "#626267",
+      "muted": "#72727A",
+      "line": "#DADAE0",
+      "control": "#F1F1F4",
+      "accent": "#0066CC",
+      "onAccent": "#FFFFFF",
+      "green": "#19724A",
+      "amber": "#8B5700",
+      "red": "#B52A36",
+      "track": "#E6E6EB",
+      "blueTint": "#E9F2FC"
+    },
+    "dark": {
+      "canvas": "#101012",
+      "surface": "#1C1C1F",
+      "text": "#F5F5F7",
+      "secondary": "#B8B8C0",
+      "muted": "#A5A5AF",
+      "line": "#37373E",
+      "control": "#27272C",
+      "accent": "#74B6FF",
+      "onAccent": "#121214",
+      "green": "#72D7A0",
+      "amber": "#F5C66E",
+      "red": "#FF9AA1",
+      "track": "#35353A",
+      "blueTint": "#202E42"
+    }
+  },
+  "typography": {
+    "family": "Inter, system-ui, sans-serif",
+    "mobilePageTitle": 32,
+    "desktopPageTitle": 37,
+    "body": 15,
+    "secondary": 12,
+    "weights": [
+      400,
+      500,
+      600,
+      700
+    ]
+  },
+  "spacing": [
+    4,
+    8,
+    12,
+    16,
+    20,
+    24,
+    32,
+    40,
+    56
+  ],
+  "radius": [
+    8,
+    10,
+    13,
+    16
+  ],
+  "targetMin": 44
+}

@@ -1,0 +1,212 @@
+[
+  {
+    "id": "01-home",
+    "title": "Students",
+    "width": 390,
+    "height": 844,
+    "tab": "Home"
+  },
+  {
+    "id": "02-empty",
+    "title": "Students",
+    "width": 390,
+    "height": 844,
+    "tab": "Home"
+  },
+  {
+    "id": "03-add-student",
+    "title": "Add student",
+    "width": 390,
+    "height": 844,
+    "tab": "Home"
+  },
+  {
+    "id": "04-student-detail",
+    "title": "Noor Khan",
+    "width": 390,
+    "height": 844,
+    "tab": "Home"
+  },
+  {
+    "id": "05-collect",
+    "title": "Collect fee",
+    "width": 390,
+    "height": 844,
+    "tab": "Home"
+  },
+  {
+    "id": "06-pending",
+    "title": "Awaiting sync",
+    "width": 390,
+    "height": 844,
+    "tab": "Home"
+  },
+  {
+    "id": "07-posted",
+    "title": "Receipt",
+    "width": 390,
+    "height": 844,
+    "tab": "Home"
+  },
+  {
+    "id": "08-review",
+    "title": "Needs review",
+    "width": 390,
+    "height": 844,
+    "tab": "Home"
+  },
+  {
+    "id": "09-history",
+    "title": "History",
+    "width": 390,
+    "height": 844,
+    "tab": "History"
+  },
+  {
+    "id": "10-classes",
+    "title": "Classes",
+    "width": 390,
+    "height": 844,
+    "tab": "Class"
+  },
+  {
+    "id": "11-timetable",
+    "title": "Timetable",
+    "width": 390,
+    "height": 844,
+    "tab": "Class"
+  },
+  {
+    "id": "12-tests",
+    "title": "Tests",
+    "width": 390,
+    "height": 844,
+    "tab": "Class"
+  },
+  {
+    "id": "13-attendance",
+    "title": "Attendance",
+    "width": 390,
+    "height": 844,
+    "tab": "Class"
+  },
+  {
+    "id": "14-results",
+    "title": "Results",
+    "width": 390,
+    "height": 844,
+    "tab": "Result"
+  },
+  {
+    "id": "15-upload-result",
+    "title": "Upload result",
+    "width": 390,
+    "height": 844,
+    "tab": "Result"
+  },
+  {
+    "id": "16-notices",
+    "title": "Notices",
+    "width": 390,
+    "height": 844,
+    "tab": "Notice"
+  },
+  {
+    "id": "17-create-notice",
+    "title": "New notice",
+    "width": 390,
+    "height": 844,
+    "tab": "Notice"
+  },
+  {
+    "id": "18-summary",
+    "title": "Summary",
+    "width": 390,
+    "height": 844,
+    "tab": "Summary"
+  },
+  {
+    "id": "19-fee-dashboard",
+    "title": "Fee overview",
+    "width": 390,
+    "height": 844,
+    "tab": "Summary"
+  },
+  {
+    "id": "20-import",
+    "title": "Import students",
+    "width": 390,
+    "height": 844,
+    "tab": "Home"
+  },
+  {
+    "id": "21-import-review",
+    "title": "Review import",
+    "width": 390,
+    "height": 844,
+    "tab": "Home"
+  },
+  {
+    "id": "22-class-analytics",
+    "title": "Class analytics",
+    "width": 390,
+    "height": 844,
+    "tab": "Summary"
+  },
+  {
+    "id": "23-sync-center",
+    "title": "Sync Center",
+    "width": 390,
+    "height": 844,
+    "tab": "Summary"
+  },
+  {
+    "id": "24-settings",
+    "title": "Settings",
+    "width": 390,
+    "height": 844,
+    "tab": "Summary"
+  },
+  {
+    "id": "D01-students",
+    "title": "Students",
+    "width": 1440,
+    "height": 900,
+    "tab": "Home"
+  },
+  {
+    "id": "D02-detail",
+    "title": "Noor Khan",
+    "width": 1440,
+    "height": 900,
+    "tab": "Home"
+  },
+  {
+    "id": "D03-cashier",
+    "title": "Collect fee",
+    "width": 1440,
+    "height": 900,
+    "tab": "Home"
+  },
+  {
+    "id": "D04-summary",
+    "title": "Summary",
+    "width": 1440,
+    "height": 900,
+    "tab": "Summary"
+  },
+  {
+    "id": "D05-attendance",
+    "title": "Attendance",
+    "width": 1440,
+    "height": 900,
+    "tab": "Class"
+  },
+  {
+    "id": "D06-settings",
+    "title": "Settings",
+    "width": 1440,
+    "height": 900,
+    "tab": "Summary"
+  }
+]

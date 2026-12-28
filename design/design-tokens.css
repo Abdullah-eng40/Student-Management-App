@@ -1,0 +1,32 @@
+:root, [data-theme="light"] {
+  --ui-canvas: #F5F5F7;
+  --ui-surface: #FFFFFF;
+  --ui-text: #1D1D1F;
+  --ui-secondary: #626267;
+  --ui-muted: #72727A;
+  --ui-line: #DADAE0;
+  --ui-control: #F1F1F4;
+  --ui-accent: #0066CC;
+  --ui-onAccent: #FFFFFF;
+  --ui-green: #19724A;
+  --ui-amber: #8B5700;
+  --ui-red: #B52A36;
+  --ui-track: #E6E6EB;
+  --ui-blueTint: #E9F2FC;
+}
+[data-theme="dark"] {
+  --ui-canvas: #101012;
+  --ui-surface: #1C1C1F;
+  --ui-text: #F5F5F7;
+  --ui-secondary: #B8B8C0;
+  --ui-muted: #A5A5AF;
+  --ui-line: #37373E;
+  --ui-control: #27272C;
+  --ui-accent: #74B6FF;
+  --ui-onAccent: #121214;
+  --ui-green: #72D7A0;
+  --ui-amber: #F5C66E;
+  --ui-red: #FF9AA1;
+  --ui-track: #35353A;
+  --ui-blueTint: #202E42;
+}
