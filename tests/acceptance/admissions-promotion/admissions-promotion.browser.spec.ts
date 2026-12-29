@@ -1,0 +1,61 @@
+import { expect, test } from "@playwright/test";
+import { classes, cohort, historicalTransfer, origin, years } from "./fixtures";
+import { sessionState } from "./session-state";
+
+test("FR-STU-005 redirects anonymous admissions visitors to sign-in", async ({ page }) => {
+  await page.goto("/en/admissions");
+  await expect(page).toHaveURL(/\/en\/login(?:\?|$)/);
+});
+
+test("FR-STU-006 registrar previews mixed rollover without approval access", async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: origin, storageState: sessionState("registrar") });
+  try {
+    const page = await context.newPage();
+    await page.goto("/en/admissions");
+    await page.getByRole("link", { name: "Year rollover" }).click();
+    await page.getByLabel("Source academic year").selectOption({ label: years.source.label });
+    await page.getByLabel("Target academic year").selectOption({ label: years.target.label });
+    await page.getByLabel(`Map ${classes.source.label}`).selectOption({ label: classes.promoted.label });
+
+    const row = (name: string) => page.getByRole("row").filter({ hasText: name });
+    await row(cohort.repeat.name).getByLabel("Disposition").selectOption({ label: "Repeat" });
+    await row(cohort.repeat.name).getByLabel("Target class").selectOption({ label: classes.repeated.label });
+    await row(cohort.hold.name).getByLabel("Disposition").selectOption({ label: "Hold" });
+    await row(cohort.graduate.name).getByLabel("Disposition").selectOption({ label: "Graduate" });
+    await page.getByRole("button", { name: "Preview rollover" }).click();
+
+    const preview = page.getByRole("region", { name: "Rollover preview" });
+    for (const [student, label] of [
+      [cohort.promote, "Promote"], [cohort.repeat, "Repeat"], [cohort.hold, "Hold"],
+      [cohort.graduate, "Graduate"], [cohort.unmapped, "Unmapped"],
+    ] as const) {
+      const previewRow = preview.getByRole("row").filter({ hasText: student.name });
+      await expect(previewRow.getByRole("cell", { name: label, exact: true })).toBeVisible();
+    }
+    const enabledApproval = page.getByRole("button", { name: "Approve rollover" })
+      .and(page.locator(":enabled:not([aria-disabled='true'])"));
+    await expect(enabledApproval).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test("FR-STU-006 certificate prints the effective transfer date and historical classes", async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: origin, storageState: sessionState("registrar") });
+  try {
+    const page = await context.newPage();
+    await page.goto(`/en/students/${historicalTransfer.studentId}`);
+    await page.getByRole("button", { name: "Preview transfer certificate" }).click();
+
+    const certificate = page.getByRole("dialog", { name: "Transfer certificate" });
+    await expect(certificate.getByText(historicalTransfer.name, { exact: true })).toBeVisible();
+    await expect(certificate.getByText(historicalTransfer.fromClass, { exact: true })).toBeVisible();
+    await expect(certificate.getByText(historicalTransfer.toClass, { exact: true })).toBeVisible();
+    await expect(certificate.getByText(`Effective date ${historicalTransfer.effectiveDateLabel}`)).toBeVisible();
+    await expect(certificate.getByText(`Effective date ${historicalTransfer.recordedDateLabel}`)).toHaveCount(0);
+    await page.emulateMedia({ media: "print" });
+    await expect(certificate.getByText(`Effective date ${historicalTransfer.effectiveDateLabel}`)).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});

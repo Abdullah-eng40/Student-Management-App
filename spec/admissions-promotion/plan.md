@@ -13,6 +13,41 @@ Write the relevant cases before the matching feature slice. Use Vitest for deter
 1. **API and pgTAP**. Race repeated admission conversion requests. Verify one new stable student and enrollment. Reject conversion from rejected status or stale duplicate match.
 2. **Browser and integration**. Preview mixed cohort rollover with repeat/hold/graduation/unmapped cases. Only approved rows move, past enrollments remain and certificates match the effective transfer.
 
+### Test fixtures
+
+Use the IDs, names and years in [`fixtures.ts`](../../tests/acceptance/admissions-promotion/fixtures.ts). Provision these through the isolated development seed once the tenant, auth and roster contracts exist:
+
+- School A, campus A1 has an admissions approver and a registrar who can prepare rollover and read certificates. A School A actor assigned to A2 and a School B actor each have approval permission in their own scope. Save valid Playwright browser storage state as `approver.json`, `registrar.json`, `other-campus.json` and `other-school.json` in a private local directory. Point `ADMISSIONS_TEST_STATE_DIR` to that directory. Use the normal login and scope switch at `http://127.0.0.1:3100`.
+- Seed the accepted and rejected applications with unused admission numbers. Seed the duplicate application as accepted with a previously clear identity check, then give its proposed admission number to a distinct existing student before conversion. School A, campus A1 owns all three applications.
+- Seed the six cohort members in their source-year classes without target-year enrollments. The target contains both the next grade and the same grade in the new year. Seed the separate certificate student with an effective transfer from Grade 5 to Grade 6 on 15 February 2026, recorded on 18 February 2026.
+- Restore the synthetic state before repeating a mutating suite or running the browser checks after the API suite. The successful probes write a conversion and approve a rollover. pgTAP rolls back its own transaction.
+
+### Acceptance contract for the first implementation
+
+The tests use the PRD route groups. The payload and UI labels below are proposed test anchors for the matching implementation slices.
+
+- `POST /api/v1/admissions` accepts `action: "convert"`, `applicationId` and `admissionNo` with an `Idempotency-Key`. A successful outcome returns the canonical `studentId` and `enrollmentId`. A rejected application or stale duplicate yields a conflict and leaves the roster unchanged. Verify the result independently through the student and enrollment reads.
+- `POST /api/v1/promotions` accepts `action: "preview"`, the source and target year IDs, mappings and exceptions. It returns `previewId` and per-enrollment dispositions. Approval sends `action: "approve"`, `previewId` and explicit `enrollmentIds` with an idempotency key. A selection containing an unmapped conflict fails before applying any selected row. Verify through enrollment history and the graduated student's profile. Approval can be synchronous or complete through a job in the isolated environment.
+- The browser tests enter rollover from Admissions, inspect a named preview by row, and open the transfer certificate preview from the student record. Use the visible labels in the test as accessibility anchors when implementing the views. The certificate shows the effective date in both screen and print media.
+
+### Run the acceptance tests
+
+These suites have separate configs so the scaffold checks continue to run independently. Build with `npm run build`, install Chromium with `npx playwright install chromium`, and run:
+
+```shell
+# Start the production build for the Vitest API suite in a second terminal.
+npm run start -- --hostname 127.0.0.1 --port 3100
+npx vitest run --config tests/acceptance/admissions-promotion/vitest.config.ts
+```
+
+Stop that server before starting the browser suite, which starts its own server on the same port:
+
+```shell
+npx playwright test --config tests/acceptance/admissions-promotion/playwright.config.ts
+```
+
+Use `-t "denies anonymous"` for Vitest and `-g "redirects anonymous"` for Playwright to run the route checks before the session fixtures exist. Run [`admissions_promotion.test.sql`](../../supabase/tests/admissions_promotion.test.sql) via `supabase test db` against the initialized local stack once Supabase and the migrations land. The SQL asserts the unique consumption and same-school foreign keys. The API race asserts the resulting records and idempotent outcome. Use `.cmd` equivalents on Windows PowerShell if script execution is restricted.
+
 ## 2. Implement the feature
 
 1. Add admissions state transitions and immutable history, operation receipts and promotion job records.
