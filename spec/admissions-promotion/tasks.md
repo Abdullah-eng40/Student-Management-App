@@ -11,7 +11,7 @@ Implement the [specification](spec.md) in the sequence in [plan.md](plan.md). Co
 
 The disposable PostgreSQL fixture provisions both schools, all actors and the stale duplicate student. The API and browser tests use hashed, expiring sessions and the application's scoped runtime queries. The runner reseeds between suites.
 
-The production build and local acceptance run passed all 13 Vitest checks and 5 Chromium checks. The standalone pgTAP suite still requires the local Supabase stack and extension. [Test commands](plan.md#run-the-acceptance-tests)
+The production build and local acceptance run passed all 14 Vitest checks and 6 Chromium checks. The standalone pgTAP suite still requires the local Supabase stack and extension. [Test commands](plan.md#run-the-acceptance-tests)
 
 ## Feature work
 
@@ -24,5 +24,15 @@ F02 remains open for admissions document upload and retrieval through the [priva
 
 ## Verification
 
-- [ ] V01. Rerun targeted tests and affected integration/browser checks. Verify access controls, retry/rollback and online/offline states where applicable.
+- [x] V01. Rerun targeted tests and affected integration/browser checks. Verify access controls, retry/rollback and online/offline states where applicable.
 - [ ] V02. Record acceptance results and close the applicable PRD phase gate before enabling the feature.
+
+### V01 local acceptance evidence
+
+- The admissions acceptance suites passed 14 Vitest and 6 Chromium checks against disposable PostgreSQL and a production-mode Next.js app. Lint, TypeScript compilation, the production build, 14 baseline unit checks and 4 baseline browser checks also passed.
+- The withdrawal test verified registrar, other-campus, other-school and foreign-Origin denial. An injected insert failure rolled back the student status, enrollment and operation receipt. A corrected retry succeeded, the identical replay returned the same event, and a changed replay was rejected.
+- The offline intake test verified a visible form error, retained input, no saved enquiry after reconnect alone, and exactly one saved enquiry after manual retry. The document tests covered scoped browser print previews.
+
+### V02 Phase 5 release review
+
+Local evidence is recorded. The release gate is open pending F02 attachment upload and retrieval through the shared private-file service, with scoped access tests against that service. Standalone pgTAP remains unrun because this environment has no local Supabase stack with the extension. Staging sign-in, HTTPS and physical print checks, along with applicable Phase 5 adoption and cost evidence, are still pending. [PRD release gates](../../School%20Management%20System%20-%20Management%20Admin%20PRD.md#12-delivery-roadmap-dependencies-and-release-gates)
