@@ -38,8 +38,9 @@ export async function inScope<T>(actor: Actor, work: (connection: PoolClient) =>
   try {
     await connection.query("begin");
     await connection.query(
-      "select set_config('school_admin.school_id', $1, true), set_config('school_admin.campus_id', $2, true)",
-      [actor.school_id, actor.campus_id],
+      `select set_config('school_admin.school_id', $1, true), set_config('school_admin.campus_id', $2, true),
+       set_config('school_admin.member_id', $3, true)`,
+      [actor.school_id, actor.campus_id, actor.member_id],
     );
     const result = await work(connection);
     await connection.query("commit");

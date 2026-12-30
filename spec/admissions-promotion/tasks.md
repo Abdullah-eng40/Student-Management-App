@@ -11,14 +11,16 @@ Implement the [specification](spec.md) in the sequence in [plan.md](plan.md). Co
 
 The disposable PostgreSQL fixture provisions both schools, all actors and the stale duplicate student. The API and browser tests use hashed, expiring sessions and the application's scoped runtime queries. The runner reseeds between suites.
 
-The production build and local acceptance run passed all 12 Vitest checks and 4 Chromium checks. The standalone pgTAP suite still requires the local Supabase stack and extension. [Test commands](plan.md#run-the-acceptance-tests)
+The production build and local acceptance run passed all 13 Vitest checks and 5 Chromium checks. The standalone pgTAP suite still requires the local Supabase stack and extension. [Test commands](plan.md#run-the-acceptance-tests)
 
 ## Feature work
 
 - [x] F01. Add admissions state transitions and immutable history, operation receipts and promotion job records.
 - [ ] F02. Build intake search, accepted conversion, promotion preview and approval, then scoped certificate/letter templates.
 
-Registrars can record enquiries and advance intake through document and review statuses. Approvers make decisions. Status changes append to scoped history in the same transaction as the operation receipt. The UI now supports intake search, status filtering and reviewing history alongside the existing conversion, rollover and transfer certificate workflows. F02 remains open for school-defined required fields, owner reassignment, document uploads, admission letters and withdrawal certificates.
+Registrars can record enquiries and advance intake through document and review statuses. The intake screens support search, status filters, school-defined required fields, possible duplicate warnings and campus-scoped owner reassignment. Admission confirmations and withdrawal certificates can be printed from their authorized records. Withdrawal keeps the student's enrollment history.
+
+F02 remains open for admissions document upload and retrieval through the [private-files feature](../private-files/tasks.md). Completion requires scoped attachment access and upload verification through that shared service.
 
 ## Verification
 

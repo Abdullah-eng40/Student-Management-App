@@ -1,4 +1,4 @@
-export async function postAdmission(path: "/api/v1/admissions" | "/api/v1/promotions", body: object, key?: string) {
+export async function postAdmission(path: "/api/v1/admissions" | "/api/v1/promotions" | `/api/v1/students/${string}`, body: object, key?: string) {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (key) headers["Idempotency-Key"] = key;
   const response = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });

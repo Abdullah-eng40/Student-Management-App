@@ -4,7 +4,7 @@ Follow the [feature specification](spec.md) and [tasks](tasks.md).
 
 ## Dependencies
 
-Start from [Student roster, enrollment, guardians and families](../student-records/spec.md). Land upstream contracts and authorization fixtures before enabling dependent routes.
+Start from [Student roster, enrollment, guardians and families](../student-records/spec.md). Use the [private file service](../private-files/spec.md) for admissions attachments. Land upstream contracts and authorization fixtures before enabling dependent routes.
 
 ## 1. Build the tests
 
@@ -33,6 +33,8 @@ Provision these records through the isolated development seed once the tenant, a
 The tests use the PRD route groups. The payload and UI labels below are proposed test anchors for the matching implementation slices.
 
 - The admissions route also accepts idempotent `create` and `transition` commands. Intake starts as an enquiry owned by its creator. The application proceeds through submission, optional document review, and approval or rejection. Acceptance and rejection require approval permission. Each committed change appends to campus-scoped history. Conversion is the only route to the admitted status.
+- School staff with the explicit intake settings capability can define required text fields for the school. Staff can collect values at enquiry stage, and the server checks the current requirements on submission and acceptance. Approvers can reassign owners within the application campus. Same-name records visible in the actor's scope are shown as possible matches for manual review.
+- Confirmed admissions expose a printable letter on the protected application detail. An approver can record an effective-dated withdrawal for an active student with one open enrollment. The same transaction closes that enrollment and records the certificate details. Print the certificate from the protected student record.
 
 - `POST /api/v1/admissions` accepts `action: "convert"`, `applicationId` and `admissionNo` with an `Idempotency-Key`. A successful outcome returns the canonical `studentId` and `enrollmentId`. A rejected application or stale duplicate yields a conflict and leaves the roster unchanged. Verify the result independently through the student and enrollment reads.
 - `POST /api/v1/promotions` accepts `action: "preview"`, the source and target year IDs, mappings and exceptions. It returns `previewId` and per-enrollment dispositions. Approval sends `action: "approve"`, `previewId` and explicit `enrollmentIds` with an idempotency key. A selection containing an unmapped conflict fails before applying any selected row. Verify through enrollment history and the graduated student's profile. Approval can be synchronous or complete through a job in the isolated environment.

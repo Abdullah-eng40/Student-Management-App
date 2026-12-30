@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { conflict, missingRecord } from "./admissions-api";
-import { inScope, type Actor } from "./database";
+import { HttpError, inScope, type Actor } from "./database";
 import { requireApproval } from "./session";
 import { applicationStatuses, isDecision, nextIntakeStatuses, type ApplicationStatus } from "@/lib/admissions-status";
 
@@ -15,18 +15,28 @@ export const conversionSchema = z.object({
 
 type Conversion = z.infer<typeof conversionSchema>;
 type ConversionOutcome = { studentId: string; enrollmentId: string };
-type Application = { id: string; name: string; status: ApplicationStatus; year_id: string; class_id: string };
+type Application = { id: string; name: string; status: ApplicationStatus; year_id: string; class_id: string; field_values: Record<string, string> };
+
+const fieldDefinition = z.object({ id: z.uuid(), label: z.string().trim().min(1).max(80) });
+const fieldValues = z.record(z.uuid(), z.string().trim().max(500)).refine((values) => Object.keys(values).length <= 20);
+export type IntakeField = z.infer<typeof fieldDefinition>;
 
 const createSchema = z.object({
   action: z.literal("create"),
   name: z.string().trim().min(1).max(150),
   source: z.string().trim().max(120).optional(),
   classId: z.uuid(),
+  fields: fieldValues.optional(),
 });
 const transitionSchema = z.object({
   action: z.literal("transition"), applicationId: z.uuid(), status: z.enum(applicationStatuses),
 });
-export const admissionsCommand = z.discriminatedUnion("action", [conversionSchema, createSchema, transitionSchema]);
+const settingsSchema = z.object({ action: z.literal("configure_fields"), fields: z.array(fieldDefinition).max(20) });
+const updateFieldsSchema = z.object({ action: z.literal("update_fields"), applicationId: z.uuid(), fields: fieldValues });
+const ownerSchema = z.object({ action: z.literal("assign_owner"), applicationId: z.uuid(), ownerId: z.uuid() });
+export const admissionsCommand = z.discriminatedUnion("action", [
+  conversionSchema, createSchema, transitionSchema, settingsSchema, updateFieldsSchema, ownerSchema,
+]);
 
 export async function withReceipt<T extends object>(
   connection: PoolClient, actor: Actor, operation: string, key: string, input: object, perform: () => Promise<T>,
@@ -73,13 +83,89 @@ function recordStatus(connection: PoolClient, actor: Actor, id: string, status: 
   );
 }
 
+async function schoolIntake(connection: PoolClient, actor: Actor) {
+  const { rows: [school] } = await connection.query<{ name: string; fields: IntakeField[] }>(
+    "select name, intake_fields as fields from school_admin.schools where id = $1", [actor.school_id],
+  );
+  return school ?? missingRecord();
+}
+
+export function intakeSettings(actor: Actor) {
+  return inScope(actor, async (connection) => {
+    const { fields } = await schoolIntake(connection, actor);
+    const { rows } = await connection.query<{ id: string; label: string; can_manage_intake_fields: boolean }>(
+      "select * from school_admin.admissions_staff() order by label, id",
+    );
+    return {
+      fields,
+      owners: rows.map(({ id, label }) => ({ id, label })),
+      canManage: rows.some((candidate) => candidate.id === actor.member_id && candidate.can_manage_intake_fields),
+    };
+  });
+}
+
+export function configureIntake(actor: Actor, input: z.infer<typeof settingsSchema>, key: string, requestId: string) {
+  const ids = new Set(input.fields.map((field) => field.id));
+  const labels = new Set(input.fields.map((field) => field.label.toLowerCase()));
+  if (ids.size !== input.fields.length || labels.size !== input.fields.length) conflict("Required fields must have unique names and IDs.");
+  return inScope(actor, (connection) => withReceipt(connection, actor, "admissions.configure_fields", key, input, async () => {
+    const { rows: [result] } = await connection.query<{ changed: boolean }>(
+      "select school_admin.set_intake_fields($1) as changed", [JSON.stringify(input.fields)],
+    );
+    if (!result?.changed) throw new HttpError(403, "FORBIDDEN", "School intake settings permission is required.");
+    await audit(connection, actor, "admissions.configure_fields", actor.school_id, requestId, { fieldIds: [...ids] });
+    return { id: actor.school_id, fields: input.fields };
+  }));
+}
+
+function validateFieldIds(definitions: IntakeField[], values: Record<string, string>) {
+  const known = new Set(definitions.map((field) => field.id));
+  if (Object.keys(values).some((id) => !known.has(id))) conflict("The intake fields have changed. Refresh the application.");
+}
+
+export function updateIntakeFields(actor: Actor, input: z.infer<typeof updateFieldsSchema>, key: string, requestId: string) {
+  return inScope(actor, (connection) => withReceipt(connection, actor, "admissions.update_fields", key, input, async () => {
+    const { rows: [current] } = await connection.query<Pick<Application, "status">>(
+      "select status from school_admin.applications where id = $1 for update", [input.applicationId],
+    );
+    if (!current) missingRecord();
+    if (["accepted", "admitted", "rejected", "withdrawn"].includes(current.status)) conflict("This application can no longer be edited.");
+    const { fields } = await schoolIntake(connection, actor);
+    validateFieldIds(fields, input.fields);
+    await connection.query("update school_admin.applications set field_values = field_values || $2::jsonb where id = $1",
+      [input.applicationId, input.fields]);
+    await audit(connection, actor, "admissions.update_fields", input.applicationId, requestId, { fieldIds: Object.keys(input.fields) });
+    return { id: input.applicationId };
+  }));
+}
+
+export function assignIntakeOwner(actor: Actor, input: z.infer<typeof ownerSchema>, key: string, requestId: string) {
+  requireApproval(actor);
+  return inScope(actor, (connection) => withReceipt(connection, actor, "admissions.assign_owner", key, input, async () => {
+    const { rows: [previous] } = await connection.query<{ owner_id: string | null }>(
+      "select owner_id from school_admin.applications where id = $1 for update", [input.applicationId],
+    );
+    if (!previous) missingRecord();
+    const eligible = await connection.query("select 1 from school_admin.admissions_staff() where id = $1", [input.ownerId]);
+    if (eligible.rowCount !== 1) missingRecord();
+    if (previous.owner_id !== input.ownerId) {
+      await connection.query("update school_admin.applications set owner_id = $2 where id = $1", [input.applicationId, input.ownerId]);
+      await audit(connection, actor, "admissions.assign_owner", input.applicationId, requestId,
+        { previousOwnerId: previous.owner_id, ownerId: input.ownerId });
+    }
+    return { id: input.applicationId, ownerId: input.ownerId };
+  }));
+}
+
 export function createApplication(actor: Actor, input: z.infer<typeof createSchema>, key: string, requestId: string) {
   return inScope(actor, (connection) => withReceipt(connection, actor, "admissions.create", key, input, async () => {
+    const { fields } = await schoolIntake(connection, actor);
+    validateFieldIds(fields, input.fields ?? {});
     const { rows: [application] } = await connection.query<Pick<Application, "id" | "status">>(
-      `insert into school_admin.applications (school_id, campus_id, name, source, class_id, year_id, owner_id, status)
-       select $1,$2,$3,$4,c.id,c.year_id,$6,'enquiry'
+      `insert into school_admin.applications (school_id, campus_id, name, source, class_id, year_id, owner_id, status, field_values)
+       select $1,$2,$3,$4,c.id,c.year_id,$6,'enquiry',$7
        from school_admin.classes c where c.id = $5 returning id, status`,
-      [actor.school_id, actor.campus_id, input.name, input.source || null, input.classId, actor.member_id],
+      [actor.school_id, actor.campus_id, input.name, input.source || null, input.classId, actor.member_id, input.fields ?? {}],
     );
     if (!application) missingRecord();
     await recordStatus(connection, actor, application.id, application.status, null);
@@ -91,13 +177,19 @@ export function createApplication(actor: Actor, input: z.infer<typeof createSche
 export function transitionApplication(actor: Actor, input: z.infer<typeof transitionSchema>, key: string, requestId: string) {
   if (isDecision(input.status)) requireApproval(actor);
   return inScope(actor, (connection) => withReceipt(connection, actor, "admissions.transition", key, input, async () => {
-    const { rows: [current] } = await connection.query<Pick<Application, "status">>(
-      "select status from school_admin.applications where id = $1 for update", [input.applicationId],
+    const { rows: [current] } = await connection.query<Pick<Application, "status" | "field_values">>(
+      "select status, field_values from school_admin.applications where id = $1 for update", [input.applicationId],
     );
     if (!current) missingRecord();
     if (current.status === "accepted") requireApproval(actor);
     if (!nextIntakeStatuses(current.status, actor.can_approve).includes(input.status)) {
       conflict("This application cannot move to the selected status.");
+    }
+    if (input.status === "application" || input.status === "accepted") {
+      const { fields } = await schoolIntake(connection, actor);
+      if (fields.some((field) => !current.field_values[field.id]?.trim())) {
+        conflict("Complete the school's required intake fields first.");
+      }
     }
     await connection.query("update school_admin.applications set status = $2 where id = $1", [input.applicationId, input.status]);
     await recordStatus(connection, actor, input.applicationId, input.status, current.status);
@@ -160,18 +252,29 @@ export function readApplication(actor: Actor, id: string) {
   return inScope(actor, async (connection) => {
     const { rows: [application] } = await connection.query<Pick<Application, "id" | "name" | "status"> & {
       source: string | null; studentId: string | null; className: string; yearName: string;
+      ownerId: string | null; fields: Record<string, string>; admissionNo: string | null;
     }>(
-      `select a.id, a.name, a.status, a.source, a.consumed_student_id as "studentId",
-       c.name as "className", y.name as "yearName"
+      `select a.id, a.name, a.status, a.source, a.consumed_student_id as "studentId", a.owner_id as "ownerId",
+       a.field_values as fields, c.name as "className", y.name as "yearName", s.admission_no as "admissionNo"
        from school_admin.applications a join school_admin.classes c on c.id = a.class_id
-       join school_admin.academic_years y on y.id = a.year_id where a.id = $1`, [id],
+       join school_admin.academic_years y on y.id = a.year_id
+       left join school_admin.students s on s.id = a.consumed_student_id where a.id = $1`, [id],
     );
     if (!application) return null;
     const { rows: history } = await connection.query<{ sequence: string; status: ApplicationStatus; previousStatus: ApplicationStatus | null; recordedAt: Date }>(
       `select sequence, status, previous_status as "previousStatus", recorded_at as "recordedAt"
        from school_admin.application_history where application_id = $1 order by sequence`, [id],
     );
-    return { ...application, history };
+    const { rows: possibleMatches } = await connection.query<{ id: string; kind: "student" | "application" }>(
+      `select 'student' as kind, id from school_admin.students
+        where lower(name) = lower($1) and id is distinct from $3::uuid
+       union all
+       select 'application' as kind, id from school_admin.applications
+        where lower(name) = lower($1) and id <> $2::uuid and status not in ('rejected','withdrawn')
+       order by kind desc, id limit 8`, [application.name, application.id, application.studentId],
+    );
+    const school = await schoolIntake(connection, actor);
+    return { ...application, history, possibleMatches, schoolName: school.name };
   });
 }
 

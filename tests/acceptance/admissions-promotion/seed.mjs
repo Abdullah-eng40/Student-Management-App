@@ -60,8 +60,12 @@ export async function seedAdmissions(db, stateDir) {
 
     for (const [label, actor] of Object.entries(testActors)) {
       const userId = randomUUID();
-      await db.query("insert into school_admin.memberships (auth_user_id, school_id, campus_id, role) values ($1,$2,$3,$4)",
-        [userId, actor.scope.schoolId, actor.scope.campusId, actor.canApprove ? "approver" : "registrar"]);
+      const displayName = `Test ${label.split("-").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ")}`;
+      await db.query(
+        `insert into school_admin.memberships (auth_user_id, school_id, campus_id, role, display_name, can_manage_intake_fields)
+         values ($1,$2,$3,$4,$5,$6)`,
+        [userId, actor.scope.schoolId, actor.scope.campusId, actor.canApprove ? "approver" : "registrar", displayName, label === "approver"],
+      );
       const secret = randomBytes(32).toString("base64url");
       const digest = createHash("sha256").update(secret).digest("hex");
       const result = await db.query("select school_admin.start_session($1,$2,1) as created", [userId, digest]);

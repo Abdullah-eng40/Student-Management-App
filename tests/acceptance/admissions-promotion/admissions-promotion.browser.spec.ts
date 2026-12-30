@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { classes, cohort, historicalTransfer, origin, years } from "./fixtures";
+import { randomUUID } from "node:crypto";
+import { applications, classes, cohort, historicalTransfer, origin, years } from "./fixtures";
 import { sessionState } from "./session-state";
 
 test("FR-STU-005 redirects anonymous admissions visitors to sign-in", async ({ page }) => {
@@ -75,6 +76,52 @@ test("FR-STU-006 certificate prints the effective transfer date and historical c
     await expect(certificate.getByText(`Effective date ${historicalTransfer.recordedDateLabel}`)).toHaveCount(0);
     await page.emulateMedia({ media: "print" });
     await expect(certificate.getByText(`Effective date ${historicalTransfer.effectiveDateLabel}`)).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test("admission confirmation and withdrawal certificate print from the scoped records", async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: origin, storageState: sessionState("approver") });
+  try {
+    const page = await context.newPage();
+    const application = applications.accepted;
+    const converted = await context.request.post("/api/v1/admissions", {
+      headers: { Origin: origin, "Idempotency-Key": randomUUID() },
+      data: { action: "convert", applicationId: application.id, admissionNo: application.admissionNo },
+    });
+    expect(converted.ok()).toBe(true);
+    const { data: { studentId } } = await converted.json();
+    await page.goto(`/en/admissions/${application.id}`);
+    await page.getByRole("button", { name: "Preview admission letter" }).click();
+    const letter = page.getByRole("dialog", { name: "Admission confirmation" });
+    await expect(letter.getByText(application.admissionNo, { exact: true })).toBeVisible();
+    await page.emulateMedia({ media: "print" });
+    await expect(letter.getByText("Test School A", { exact: true })).toBeVisible();
+    await page.emulateMedia({ media: "screen" });
+    await letter.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("link", { name: "Student record" }).click();
+    await expect(page).toHaveURL(new RegExp(`students/${studentId}$`));
+    const today = new Intl.DateTimeFormat("sv-SE", { dateStyle: "short", timeZone: "Asia/Karachi" }).format(new Date());
+    await page.getByLabel("Withdrawal date").fill(today);
+    await page.getByLabel("Withdrawal reason").fill("Test family relocation");
+    await page.getByRole("button", { name: "Record withdrawal" }).click();
+    await page.getByRole("button", { name: "Preview withdrawal certificate" }).click();
+    const certificate = page.getByRole("dialog", { name: "Withdrawal certificate" });
+    await expect(certificate.getByText("Test family relocation", { exact: true })).toBeVisible();
+    await page.emulateMedia({ media: "print" });
+    await expect(certificate.getByText(application.admissionNo, { exact: true })).toBeVisible();
+
+    const reader = await browser.newContext({ baseURL: origin, storageState: sessionState("other-school") });
+    try {
+      const response = await reader.request.get(`/api/v1/students/${studentId}`);
+      expect(response.status()).toBe(404);
+      const document = await reader.newPage();
+      await document.goto(`/en/students/${studentId}`);
+      await expect(document.getByRole("button", { name: "Preview withdrawal certificate" })).toHaveCount(0);
+    } finally {
+      await reader.close();
+    }
   } finally {
     await context.close();
   }
