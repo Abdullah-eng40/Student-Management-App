@@ -15,10 +15,16 @@ Write the relevant cases before the matching feature slice. Use Vitest for deter
 
 ### Test fixtures
 
-Use the IDs, names and years in [`fixtures.ts`](../../tests/acceptance/admissions-promotion/fixtures.ts). Provision these through the isolated development seed once the tenant, auth and roster contracts exist:
+Use the school, campus, actor and record definitions in [`fixtures.ts`](../../tests/acceptance/admissions-promotion/fixtures.ts). Validate the fixture relationships before a database or sign-in is available:
+
+```powershell
+npx.cmd vitest run --config tests/acceptance/admissions-promotion/vitest.config.ts fixtures.test.ts
+```
+
+Provision these records through the isolated development seed once the tenant, auth and roster contracts exist. The fixture definitions contain no authentication state.
 
 - School A, campus A1 has an admissions approver and a registrar who can prepare rollover and read certificates. A School A actor assigned to A2 and a School B actor each have approval permission in their own scope. Save valid Playwright browser storage state as `approver.json`, `registrar.json`, `other-campus.json` and `other-school.json` in a private local directory. Point `ADMISSIONS_TEST_STATE_DIR` to that directory. Use the normal login and scope switch at `http://127.0.0.1:3100`.
-- Seed the accepted and rejected applications with unused admission numbers. Seed the duplicate application as accepted with a previously clear identity check, then give its proposed admission number to a distinct existing student before conversion. School A, campus A1 owns all three applications.
+- Seed the accepted and rejected applications with unused admission numbers. Seed the duplicate application as accepted with a previously clear identity check, then seed `existingDuplicate` with its proposed admission number before conversion. School A, campus A1 owns all three applications and the conflicting student.
 - Seed the six cohort members in their source-year classes without target-year enrollments. The target contains both the next grade and the same grade in the new year. Seed the separate certificate student with an effective transfer from Grade 5 to Grade 6 on 15 February 2026, recorded on 18 February 2026.
 - Restore the synthetic state before repeating a mutating suite or running the browser checks after the API suite. The successful probes write a conversion and approve a rollover. pgTAP rolls back its own transaction.
 
@@ -32,7 +38,11 @@ The tests use the PRD route groups. The payload and UI labels below are proposed
 
 ### Run the acceptance tests
 
-These suites have separate configs so the scaffold checks continue to run independently. Build with `npm run build`, install Chromium with `npx playwright install chromium`, and run:
+On the supported Node.js 22 runtime, install Chromium with `npx playwright install chromium`, then run `npm run test:admissions`. The command creates a disposable loopback PostgreSQL cluster, applies the migration, generates synthetic sessions through the app's session store, builds Next.js and runs Vitest and Playwright against the real routes. It reseeds before the browser suite. Use `npm run test:admissions -- api` or `npm run test:admissions -- browser` to run just one suite. Keep port 3100 free. The isolated runner supplies its own database connection and does not use the project's Supabase credentials.
+
+On Windows, PostgreSQL's native test binaries require the Microsoft Visual C++ x64 runtime. If initializing PostgreSQL exits with code 3221225781, make the installed Microsoft x64 runtime available on the test process's PATH and rerun the command.
+
+For a manually prepared isolated app and session directory, build with `npm run build` and run:
 
 ```shell
 # Start the production build for the Vitest API suite in a second terminal.

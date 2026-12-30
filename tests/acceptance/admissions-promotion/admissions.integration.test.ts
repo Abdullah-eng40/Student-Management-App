@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { APIRequestContext } from "@playwright/test";
 import { expect, test } from "vitest";
 import { api, data, expectDenied, record } from "./api-fixtures";
-import { applications, type TestActor } from "./fixtures";
+import { applications, existingDuplicate, type TestActor } from "./fixtures";
 
 const endpoint = "/api/v1/admissions";
 type Application = (typeof applications)[keyof typeof applications];
@@ -38,16 +38,13 @@ test.each(["rejected", "duplicate"] as const)(
     const application = applications[fixture];
     const students = { params: { admissionNo: application.admissionNo } };
     const before = await data(await approver.get("/api/v1/students", students));
-    expect(before).toHaveLength(fixture === "duplicate" ? 1 : 0);
-    let existingStudentId: string | undefined;
-    let existingEnrollments: unknown;
-    if (fixture === "duplicate") {
-      if (!Array.isArray(before) || typeof record(before[0]).id !== "string") {
-        throw new Error("Missing the conflicting roster fixture.");
-      }
-      existingStudentId = String(record(before[0]).id);
-      existingEnrollments = await data(await approver.get("/api/v1/enrollments", { params: { studentId: existingStudentId } }));
-    }
+    const existingStudentId = fixture === "duplicate" ? existingDuplicate.studentId : undefined;
+    expect(before).toEqual(existingStudentId
+      ? [expect.objectContaining({ id: existingStudentId, admissionNo: application.admissionNo })]
+      : []);
+    const existingEnrollments = existingStudentId
+      ? await data(await approver.get("/api/v1/enrollments", { params: { studentId: existingStudentId } }))
+      : undefined;
 
     await expectDenied(await convert(approver, application), 409);
 
