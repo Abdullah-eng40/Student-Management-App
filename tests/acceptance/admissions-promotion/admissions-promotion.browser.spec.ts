@@ -37,8 +37,10 @@ test("admissions intake saves only after reconnecting and explicitly retrying", 
     await page.getByLabel("Applicant name").fill(name);
     await page.getByLabel("Intake class").selectOption(classes.promoted.id);
     await context.setOffline(true);
-    await page.getByRole("button", { name: "Record enquiry" }).click();
-    await expect(page.getByRole("alert")).toBeVisible();
+    const submit = page.getByRole("button", { name: "Record enquiry" });
+    const form = page.locator("form").filter({ has: submit });
+    await submit.click();
+    await expect(form.getByRole("alert")).toBeVisible();
     await expect(page.getByLabel("Applicant name")).toHaveValue(name);
 
     await context.setOffline(false);
@@ -46,7 +48,7 @@ test("admissions intake saves only after reconnecting and explicitly retrying", 
     const beforeRetry = await find();
     expect(beforeRetry.ok()).toBe(true);
     expect((await beforeRetry.json()).data).toEqual([]);
-    await page.getByRole("button", { name: "Record enquiry" }).click();
+    await submit.click();
     await expect(page.getByRole("heading", { name })).toBeVisible();
     const saved = await find();
     expect(saved.ok()).toBe(true);
