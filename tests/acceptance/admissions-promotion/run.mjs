@@ -1,0 +1,119 @@
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
+import EmbeddedPostgres from "embedded-postgres";
+import { Client } from "pg";
+import { origin } from "./fixtures.ts";
+import { seedAdmissions } from "./seed.mjs";
+
+const root = fileURLToPath(new URL("../../../", import.meta.url));
+const mode = process.argv[2] ?? "all";
+if (!["all", "api", "browser"].includes(mode)) throw new Error("Choose all, api or browser.");
+
+function start(script, args, env) {
+  const child = spawn(process.execPath, [join(root, script), ...args], { cwd: root, env, stdio: "inherit", windowsHide: true });
+  const completed = new Promise((resolveExit, reject) => {
+    child.once("error", reject);
+    child.once("exit", (code) => resolveExit(code ?? 1));
+  });
+  return { child, completed };
+}
+
+async function port(requested = 0) {
+  const probe = createServer();
+  await new Promise((ready, reject) => {
+    probe.once("error", reject);
+    probe.listen(requested, "127.0.0.1", ready);
+  });
+  const result = probe.address().port;
+  await new Promise((closed, reject) => probe.close((error) => error ? reject(error) : closed()));
+  return result;
+}
+
+async function waitForApp(child) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (child.exitCode !== null) throw new Error("The acceptance web server exited before readiness.");
+    try {
+      if ((await fetch(`${origin}/api/v1/health`, { signal: AbortSignal.timeout(500) })).ok) return;
+    } catch {
+      // Next may still be opening its local listen socket.
+    }
+    await delay(200);
+  }
+  throw new Error("The acceptance web server did not become ready.");
+}
+
+await port(Number(new URL(origin).port));
+const tempRoot = resolve(tmpdir());
+const prefix = join(tempRoot, "school-admissions-");
+const temporary = await mkdtemp(prefix);
+const states = join(temporary, "sessions");
+const password = randomBytes(32).toString("hex");
+const runtimePassword = randomBytes(32).toString("hex");
+const adminPort = await port();
+const cluster = new EmbeddedPostgres({
+  databaseDir: join(temporary, "cluster"),
+  user: "postgres", password, port: adminPort, authMethod: "scram-sha-256",
+  postgresFlags: ["-h", "127.0.0.1"], initdbFlags: ["--no-locale", "--encoding=UTF8"],
+  autoRehydrateSymlinks: true,
+  onLog: () => undefined,
+});
+const db = new Client({ host: "127.0.0.1", port: adminPort, database: "postgres", user: "postgres", password });
+let clusterStarted = false;
+let connected = false;
+try {
+  await mkdir(states, { mode: 0o700 });
+  await cluster.initialise();
+  await cluster.start();
+  clusterStarted = true;
+  await db.connect();
+  connected = true;
+  const migrations = join(root, "supabase/migrations");
+  for (const file of (await readdir(migrations)).filter((name) => name.endsWith(".sql")).sort()) {
+    await db.query(await readFile(join(migrations, file), "utf8"));
+  }
+  // The interpolated password is a fixed-length locally generated hexadecimal string.
+  await db.query(`create role admissions_test login nosuperuser nobypassrls password '${runtimePassword}'; grant school_admin_runtime to admissions_test`);
+
+  const testEnv = { ...process.env, APP_ORIGIN: origin, ADMISSIONS_TEST_STATE_DIR: states,
+    DATABASE_URL_RUNTIME: `postgresql://admissions_test:${runtimePassword}@127.0.0.1:${adminPort}/postgres`,
+    SUPABASE_URL: "", SUPABASE_AUTH_KEY: "", SUPABASE_SERVICE_ROLE_KEY: "",
+    NEXT_PUBLIC_SUPABASE_URL: "", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "" };
+  const build = await start("node_modules/next/dist/bin/next", ["build", "--turbopack"], testEnv).completed;
+  if (build) throw new Error("Production build failed.");
+
+  const exitCodes = [];
+  if (mode !== "browser") {
+    await seedAdmissions(db, states);
+    const web = start("node_modules/next/dist/bin/next", ["start", "--hostname", "127.0.0.1", "--port", "3100"], testEnv);
+    try {
+      await waitForApp(web.child);
+      exitCodes.push(await start("node_modules/vitest/vitest.mjs", [
+        "run", "--config", "tests/acceptance/admissions-promotion/vitest.config.ts",
+      ], testEnv).completed);
+    } finally {
+      web.child.kill();
+      await web.completed;
+    }
+  }
+  if (mode !== "api") {
+    await seedAdmissions(db, states);
+    exitCodes.push(await start("node_modules/@playwright/test/cli.js", [
+      "test", "--config", "tests/acceptance/admissions-promotion/playwright.config.ts",
+    ], testEnv).completed);
+  }
+  process.exitCode = exitCodes.some(Boolean) ? 1 : 0;
+} finally {
+  try {
+    if (connected) await db.end();
+    if (clusterStarted) await cluster.stop();
+  } finally {
+    const target = resolve(temporary);
+    if (target.startsWith(prefix) && target.length > prefix.length) await rm(target, { recursive: true, force: true });
+  }
+}
