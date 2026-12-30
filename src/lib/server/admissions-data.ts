@@ -5,6 +5,7 @@ import { z } from "zod";
 import { conflict, missingRecord } from "./admissions-api";
 import { inScope, type Actor } from "./database";
 import { requireApproval } from "./session";
+import { applicationStatuses, isDecision, nextIntakeStatuses, type ApplicationStatus } from "@/lib/admissions-status";
 
 export const conversionSchema = z.object({
   action: z.literal("convert"),
@@ -14,7 +15,18 @@ export const conversionSchema = z.object({
 
 type Conversion = z.infer<typeof conversionSchema>;
 type ConversionOutcome = { studentId: string; enrollmentId: string };
-type Application = { id: string; name: string; status: string; year_id: string; class_id: string };
+type Application = { id: string; name: string; status: ApplicationStatus; year_id: string; class_id: string };
+
+const createSchema = z.object({
+  action: z.literal("create"),
+  name: z.string().trim().min(1).max(150),
+  source: z.string().trim().max(120).optional(),
+  classId: z.uuid(),
+});
+const transitionSchema = z.object({
+  action: z.literal("transition"), applicationId: z.uuid(), status: z.enum(applicationStatuses),
+});
+export const admissionsCommand = z.discriminatedUnion("action", [conversionSchema, createSchema, transitionSchema]);
 
 export async function withReceipt<T extends object>(
   connection: PoolClient, actor: Actor, operation: string, key: string, input: object, perform: () => Promise<T>,
@@ -53,6 +65,48 @@ export async function audit(
   );
 }
 
+function recordStatus(connection: PoolClient, actor: Actor, id: string, status: ApplicationStatus, previous: ApplicationStatus | null) {
+  return connection.query(
+    `insert into school_admin.application_history
+     (school_id, campus_id, application_id, member_id, status, previous_status) values ($1,$2,$3,$4,$5,$6)`,
+    [actor.school_id, actor.campus_id, id, actor.member_id, status, previous],
+  );
+}
+
+export function createApplication(actor: Actor, input: z.infer<typeof createSchema>, key: string, requestId: string) {
+  return inScope(actor, (connection) => withReceipt(connection, actor, "admissions.create", key, input, async () => {
+    const { rows: [application] } = await connection.query<Pick<Application, "id" | "status">>(
+      `insert into school_admin.applications (school_id, campus_id, name, source, class_id, year_id, owner_id, status)
+       select $1,$2,$3,$4,c.id,c.year_id,$6,'enquiry'
+       from school_admin.classes c where c.id = $5 returning id, status`,
+      [actor.school_id, actor.campus_id, input.name, input.source || null, input.classId, actor.member_id],
+    );
+    if (!application) missingRecord();
+    await recordStatus(connection, actor, application.id, application.status, null);
+    await audit(connection, actor, "admissions.create", application.id, requestId, { status: application.status });
+    return application;
+  }));
+}
+
+export function transitionApplication(actor: Actor, input: z.infer<typeof transitionSchema>, key: string, requestId: string) {
+  if (isDecision(input.status)) requireApproval(actor);
+  return inScope(actor, (connection) => withReceipt(connection, actor, "admissions.transition", key, input, async () => {
+    const { rows: [current] } = await connection.query<Pick<Application, "status">>(
+      "select status from school_admin.applications where id = $1 for update", [input.applicationId],
+    );
+    if (!current) missingRecord();
+    if (current.status === "accepted") requireApproval(actor);
+    if (!nextIntakeStatuses(current.status, actor.can_approve).includes(input.status)) {
+      conflict("This application cannot move to the selected status.");
+    }
+    await connection.query("update school_admin.applications set status = $2 where id = $1", [input.applicationId, input.status]);
+    await recordStatus(connection, actor, input.applicationId, input.status, current.status);
+    await audit(connection, actor, "admissions.transition", input.applicationId, requestId,
+      { previousStatus: current.status, status: input.status });
+    return { id: input.applicationId, status: input.status };
+  }));
+}
+
 export function convertApplication(actor: Actor, input: Conversion, key: string, requestId: string) {
   requireApproval(actor);
   return inScope(actor, (connection) => withReceipt<ConversionOutcome>(connection, actor, "admissions.convert", key, input, async () => {
@@ -78,17 +132,47 @@ export function convertApplication(actor: Actor, input: Conversion, key: string,
       "update school_admin.applications set status = 'admitted', consumed_student_id = $2 where id = $1",
       [application.id, student.id],
     );
+    await recordStatus(connection, actor, application.id, "admitted", application.status);
     const outcome = { studentId: student.id, enrollmentId: enrollment.id };
     await audit(connection, actor, "admissions.convert", application.id, requestId, outcome);
     return outcome;
   }));
 }
 
-export function listApplications(actor: Actor, search: string) {
+export function listApplications(actor: Actor, search: string, status: ApplicationStatus | null = null) {
   return inScope(actor, async (connection) => (await connection.query<Pick<Application, "id" | "name" | "status">>(
     `select id, name, status from school_admin.applications
-     where strpos(lower(name), lower($1)) > 0 or $1 = '' order by name, id limit 100`, [search.slice(0, 100)],
+     where ($1 = '' or strpos(lower(name), lower($1)) > 0 or strpos(lower(coalesce(source, '')), lower($1)) > 0)
+       and ($2::text is null or status = $2)
+     order by name, id limit 100`, [search.slice(0, 100), status],
   )).rows);
+}
+
+export function intakeClasses(actor: Actor) {
+  return inScope(actor, async (connection) => (await connection.query<{ id: string; label: string }>(
+    `select c.id, c.name || ' · ' || y.name as label from school_admin.classes c
+     join school_admin.academic_years y on y.id = c.year_id
+     where y.ends_on >= current_date order by y.starts_on, c.name, c.id`,
+  )).rows);
+}
+
+export function readApplication(actor: Actor, id: string) {
+  return inScope(actor, async (connection) => {
+    const { rows: [application] } = await connection.query<Pick<Application, "id" | "name" | "status"> & {
+      source: string | null; studentId: string | null; className: string; yearName: string;
+    }>(
+      `select a.id, a.name, a.status, a.source, a.consumed_student_id as "studentId",
+       c.name as "className", y.name as "yearName"
+       from school_admin.applications a join school_admin.classes c on c.id = a.class_id
+       join school_admin.academic_years y on y.id = a.year_id where a.id = $1`, [id],
+    );
+    if (!application) return null;
+    const { rows: history } = await connection.query<{ sequence: string; status: ApplicationStatus; previousStatus: ApplicationStatus | null; recordedAt: Date }>(
+      `select sequence, status, previous_status as "previousStatus", recorded_at as "recordedAt"
+       from school_admin.application_history where application_id = $1 order by sequence`, [id],
+    );
+    return { ...application, history };
+  });
 }
 
 type Student = { id: string; name: string; admissionNo: string; status: string };

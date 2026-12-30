@@ -7,6 +7,26 @@ test("FR-STU-005 redirects anonymous admissions visitors to sign-in", async ({ p
   await expect(page).toHaveURL(/\/en\/login(?:\?|$)/);
 });
 
+test("FR-STU-005 registrar records and advances an enquiry from intake", async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: origin, storageState: sessionState("registrar") });
+  try {
+    const page = await context.newPage();
+    await page.goto("/en/admissions");
+    await page.getByLabel("Applicant name").fill("Test Browser Enquiry");
+    await page.getByLabel("Intake source").fill("Walk-in");
+    await page.getByLabel("Intake class").selectOption(classes.promoted.id);
+    await page.getByRole("button", { name: "Record enquiry" }).click();
+    await expect(page.getByRole("heading", { name: "Test Browser Enquiry" })).toBeVisible();
+    await page.getByLabel("Change status").selectOption("application");
+    await page.getByRole("button", { name: "Save status" }).click();
+    const history = page.getByRole("region", { name: "Status history" });
+    await expect(history.getByText("Enquiry", { exact: true })).toBeVisible();
+    await expect(history.getByText("Application", { exact: true })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 test("FR-STU-006 registrar previews mixed rollover without approval access", async ({ browser }) => {
   const context = await browser.newContext({ baseURL: origin, storageState: sessionState("registrar") });
   try {

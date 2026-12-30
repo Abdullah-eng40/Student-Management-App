@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -73,7 +73,10 @@ try {
   clusterStarted = true;
   await db.connect();
   connected = true;
-  await db.query(await readFile(join(root, "supabase/migrations/202612300001_admissions.sql"), "utf8"));
+  const migrations = join(root, "supabase/migrations");
+  for (const file of (await readdir(migrations)).filter((name) => name.endsWith(".sql")).sort()) {
+    await db.query(await readFile(join(migrations, file), "utf8"));
+  }
   // The interpolated password is a fixed-length locally generated hexadecimal string.
   await db.query(`create role admissions_test login nosuperuser nobypassrls password '${runtimePassword}'; grant school_admin_runtime to admissions_test`);
 
