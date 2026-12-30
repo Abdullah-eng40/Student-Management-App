@@ -28,6 +28,34 @@ test("FR-STU-005 registrar records and advances an enquiry from intake", async (
   }
 });
 
+test("admissions intake saves only after reconnecting and explicitly retrying", async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: origin, storageState: sessionState("registrar") });
+  const name = "Test Offline Intake";
+  try {
+    const page = await context.newPage();
+    await page.goto("/en/admissions");
+    await page.getByLabel("Applicant name").fill(name);
+    await page.getByLabel("Intake class").selectOption(classes.promoted.id);
+    await context.setOffline(true);
+    await page.getByRole("button", { name: "Record enquiry" }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByLabel("Applicant name")).toHaveValue(name);
+
+    await context.setOffline(false);
+    const find = () => context.request.get("/api/v1/admissions", { params: { q: name } });
+    const beforeRetry = await find();
+    expect(beforeRetry.ok()).toBe(true);
+    expect((await beforeRetry.json()).data).toEqual([]);
+    await page.getByRole("button", { name: "Record enquiry" }).click();
+    await expect(page.getByRole("heading", { name })).toBeVisible();
+    const saved = await find();
+    expect(saved.ok()).toBe(true);
+    expect((await saved.json()).data).toEqual([expect.objectContaining({ name, status: "enquiry" })]);
+  } finally {
+    await context.close();
+  }
+});
+
 test("FR-STU-006 registrar previews mixed rollover without approval access", async ({ browser }) => {
   const context = await browser.newContext({ baseURL: origin, storageState: sessionState("registrar") });
   try {

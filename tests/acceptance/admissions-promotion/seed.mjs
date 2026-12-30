@@ -30,6 +30,28 @@ export async function seedAdmissions(db, stateDir) {
     await addClass(db, transferFrom, years.source.id, historicalTransfer.fromClass);
     await addClass(db, transferTo, years.source.id, historicalTransfer.toClass);
 
+    const verificationStudent = { studentId: "40000000-0000-4000-8000-000000000009", name: "Test Withdrawal Verification" };
+    await addStudent(db, verificationStudent, "TEST-WITHDRAW-ROLLBACK");
+    await db.query(
+      `insert into school_admin.enrollments (school_id, campus_id, student_id, year_id, class_id, effective_from)
+       values ($1,$2,$3,$4,$5,current_date - 10)`,
+      [schoolId, campusId, verificationStudent.studentId, intakeYear, intakeClass],
+    );
+    // Reject only the verification request, after the service has written student and enrollment changes.
+    await db.query(`
+      create or replace function school_admin.test_reject_withdrawal_insert() returns trigger
+      language plpgsql as $$
+      begin
+        if new.reason = 'Synthetic withdrawal insert failure' then
+          raise exception 'Synthetic withdrawal insert failure';
+        end if;
+        return new;
+      end
+      $$;
+      create or replace trigger test_reject_withdrawal_insert before insert on school_admin.withdrawal_events
+      for each row execute function school_admin.test_reject_withdrawal_insert();
+    `);
+
     for (const [key, application] of Object.entries(applications)) {
       await db.query(
         `insert into school_admin.applications (id, school_id, campus_id, name, status, year_id, class_id)
