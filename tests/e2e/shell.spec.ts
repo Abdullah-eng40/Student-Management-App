@@ -13,7 +13,7 @@ test("all six tabs work at 320 pixels and expose the current page", async ({ pag
   await expect(nav.getByRole("link")).toHaveCount(6);
   for (const [label, heading, path] of [
     ["History", "History", "/en/history"], ["Class", "Classes", "/en/classes"],
-    ["Result", "Results", "/en/results"], ["Announcement", "Announcements", "/en/announcements"],
+    ["Result", "Results", "/en/results"], ["Notice", "Announcements", "/en/announcements"],
     ["Summary", "Summary", "/en/summary"], ["Home", "Home", "/en"],
   ]) {
     const link = nav.getByRole("link", { name: label, exact: true });

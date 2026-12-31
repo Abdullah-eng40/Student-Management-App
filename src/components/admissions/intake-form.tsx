@@ -3,7 +3,8 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
-import { statusLabel, type ApplicationStatus } from "@/lib/admissions-status";
+import type { ApplicationStatus } from "@/lib/admissions-status";
+import { admissionStatus, admissionsCopy, admissionError } from "@/lib/i18n/admissions";
 import type { Locale } from "@/lib/i18n/routing";
 import { postAdmission } from "./request";
 
@@ -15,6 +16,7 @@ type Props = { locale: Locale } & (
 const resultSchema = z.object({ id: z.uuid() });
 
 export function IntakeForm(props: Props) {
+  const copy = admissionsCopy(props.locale);
   const router = useRouter();
   const operation = useRef<{ payload: string; key: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -34,7 +36,7 @@ export function IntakeForm(props: Props) {
       if (props.mode === "create") router.push(`/${props.locale}/admissions/${result.id}`);
       else router.refresh();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "The application could not be saved.");
+      setError(admissionError(props.locale, failure, copy.applicationFailure));
     } finally {
       setBusy(false);
     }
@@ -44,25 +46,25 @@ export function IntakeForm(props: Props) {
     <form onSubmit={submit} className="admissions-controls">
       {props.mode === "create" ? (
         <>
-          <label>Applicant name <input name="name" required maxLength={150} disabled={busy} /></label>
-          <label>Intake source <input name="source" maxLength={120} disabled={busy} /></label>
-          <label>Intake class
+          <label>{copy.applicantName} <input dir="auto" name="name" required maxLength={150} disabled={busy} /></label>
+          <label>{copy.intakeSource} <input dir="auto" name="source" maxLength={120} disabled={busy} /></label>
+          <label>{copy.intakeClass}
             <select name="classId" required defaultValue="" disabled={busy}>
-              <option value="">Select a class</option>
+              <option value="">{copy.selectClass}</option>
               {props.classes.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
         </>
       ) : (
-        <label>Change status
+        <label>{copy.changeStatus}
           <select name="status" required defaultValue="" disabled={busy}>
-            <option value="">Select a status</option>
-            {props.statuses.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}
+            <option value="">{copy.selectStatus}</option>
+            {props.statuses.map((status) => <option key={status} value={status}>{admissionStatus(props.locale, status)}</option>)}
           </select>
         </label>
       )}
       <button className="admissions-button" type="submit" disabled={busy}>
-        {busy ? "Saving…" : props.mode === "create" ? "Record enquiry" : "Save status"}
+        {busy ? copy.saving : props.mode === "create" ? copy.recordEnquiry : copy.saveStatus}
       </button>
       {error && <p role="alert">{error}</p>}
     </form>

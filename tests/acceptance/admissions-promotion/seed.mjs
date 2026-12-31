@@ -1,7 +1,8 @@
+import { seedReviewFixtures } from "./review-seed.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { writeFile } from "node:fs/promises";
-import { applications, campuses, classes, cohort, existingDuplicate, historicalTransfer, testActors, years } from "./fixtures.ts";
+import { applications, campuses, classes, cohort, existingDuplicate, foreignStudents, historicalTransfer, syntheticLogin, testActors, years } from "./fixtures.ts";
 
 const intakeYear = "20000000-0000-4000-8000-000000000003";
 const intakeClass = "30000000-0000-4000-8000-000000000006";
@@ -14,11 +15,15 @@ export async function seedAdmissions(db, stateDir) {
   try {
     // This connection belongs to the disposable cluster created by the acceptance runner.
     await db.query("truncate school_admin.schools cascade");
-    await db.query("insert into school_admin.schools (id, name) values ($1,'Test School A'), ($2,'Test School B')",
+    // Only isolated fixture tenants opt into the still-gated admissions workflows.
+    await db.query("insert into school_admin.schools (id, name, admissions_enabled) values ($1,'Test School A',true), ($2,'Test School B',true)",
       [schoolId, campuses.b1.schoolId]);
     for (const [label, scope] of Object.entries(campuses)) {
-      await db.query("insert into school_admin.campuses (id, school_id, name) values ($1,$2,$3)", [scope.campusId, scope.schoolId, label]);
+      await db.query("insert into school_admin.campuses (id, school_id, name, code, is_default) values ($1,$2,$3,$4,$5)",
+        [scope.campusId, scope.schoolId, label, label.toUpperCase(), label !== "a2"]);
     }
+    await addStudent(db, { studentId: foreignStudents.otherCampus, name: "Synthetic Campus A2", scope: campuses.a2 }, "TEST-A2");
+    await addStudent(db, { studentId: foreignStudents.otherSchool, name: "Synthetic School B", scope: campuses.b1 }, "TEST-B1");
     await db.query(
       `insert into school_admin.academic_years (id, school_id, campus_id, name, starts_on, ends_on)
        values ($1,$4,$5,$6,'2025-09-01','2026-08-31'), ($2,$4,$5,$7,'2026-09-01','2027-08-31'),
@@ -80,29 +85,55 @@ export async function seedAdmissions(db, stateDir) {
       [schoolId, campusId, historicalTransfer.studentId, transferFrom, transferTo, historicalTransfer.effectiveDate, historicalTransfer.recordedDate],
     );
 
+    await seedReviewFixtures(db);
     for (const [label, actor] of Object.entries(testActors)) {
-      const userId = randomUUID();
+      const userId = label === "registrar" ? syntheticLogin.id : randomUUID();
       const displayName = `Test ${label.split("-").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ")}`;
       await db.query(
         `insert into school_admin.memberships (auth_user_id, school_id, campus_id, role, display_name, can_manage_intake_fields)
          values ($1,$2,$3,$4,$5,$6)`,
         [userId, actor.scope.schoolId, actor.scope.campusId, actor.canApprove ? "approver" : "registrar", displayName, label === "approver"],
       );
-      const secret = randomBytes(32).toString("base64url");
-      const digest = createHash("sha256").update(secret).digest("hex");
-      const result = await db.query("select school_admin.start_session($1,$2,1) as created", [userId, digest]);
-      if (!result.rows[0].created) throw new Error(`Cannot provision synthetic session for ${label}.`);
-      await writeFile(join(stateDir, `${label}.json`), JSON.stringify({
-        cookies: [{ name: "school_admin_session", value: secret, domain: "127.0.0.1", path: "/",
-          expires: -1, httpOnly: true, secure: false, sameSite: "Lax" }],
-        origins: [],
-      }), { mode: 0o600 });
+      await stateFor(db, stateDir, userId, label);
     }
+    const gatedSchool = "60000000-0000-4000-8000-000000000003";
+    const gatedCampus = "70000000-0000-4000-8000-000000000004";
+    await db.query("insert into school_admin.schools (id, name) values ($1, 'Unreleased Test School')", [gatedSchool]);
+    await db.query("insert into school_admin.campuses (id, school_id, name) values ($1,$2,'Unreleased Campus')", [gatedCampus, gatedSchool]);
+    const owner = await extraActor(db, stateDir, "owner", "owner", campuses.a1);
+    await db.query(`insert into school_admin.memberships (auth_user_id, school_id, campus_id, role, display_name)
+      values ($1,$2,$3,'owner','Test Scope Owner')`, [owner, campuses.a2.schoolId, campuses.a2.campusId]);
+    await extraActor(db, stateDir, "owner-admin", "owner", campuses.a1);
+    await extraActor(db, stateDir, "cashier", "cashier", campuses.a1);
+    await extraActor(db, stateDir, "gated", "approver", { schoolId: gatedSchool, campusId: gatedCampus });
+    const expired = await extraActor(db, stateDir, "expired", "registrar", campuses.a1);
+    await db.query(`update school_admin.app_sessions set expires_at = now() - interval '1 minute'
+      where membership_id in (select id from school_admin.memberships where auth_user_id = $1)`, [expired]);
     await db.query("commit");
   } catch (error) {
     await db.query("rollback");
     throw error;
   }
+}
+
+async function extraActor(db, stateDir, label, role, scope) {
+  const userId = randomUUID();
+  await db.query("insert into school_admin.memberships (auth_user_id, school_id, campus_id, role) values ($1,$2,$3,$4)",
+    [userId, scope.schoolId, scope.campusId, role]);
+  await stateFor(db, stateDir, userId, label);
+  return userId;
+}
+
+async function stateFor(db, stateDir, userId, label) {
+  const secret = randomBytes(32).toString("base64url");
+  const digest = createHash("sha256").update(secret).digest("hex");
+  const result = await db.query("select school_admin.start_session($1,$2,1) as created", [userId, digest]);
+  if (!result.rows[0].created) throw new Error(`Cannot provision synthetic session for ${label}.`);
+  await writeFile(join(stateDir, `${label}.json`), JSON.stringify({
+    cookies: [{ name: "school_admin_session", value: secret, domain: "127.0.0.1", path: "/",
+      expires: -1, httpOnly: true, secure: false, sameSite: "Lax" }],
+    origins: [],
+  }), { mode: 0o600 });
 }
 
 function addClass(db, id, yearId, name) {
@@ -111,6 +142,7 @@ function addClass(db, id, yearId, name) {
 }
 
 function addStudent(db, item, admissionNo) {
+  const scope = item.scope ?? campuses.a1;
   return db.query("insert into school_admin.students (id, school_id, campus_id, admission_no, name) values ($1,$2,$3,$4,$5)",
-    [item.studentId, schoolId, campusId, admissionNo, item.name]);
+    [item.studentId, scope.schoolId, scope.campusId, admissionNo, item.name]);
 }

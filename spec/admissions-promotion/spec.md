@@ -13,6 +13,11 @@ Registrar records intake; authorized approver gates conversion or bulk rollover.
 - **FR-STU-005**. Manage enquiry/application, document review, decisions, source/required fields, owner, history and letters. Convert an accepted application into exactly one enrollment/student.
 - **FR-STU-006**. Preview and explicitly approve bulk year rollover with mappings, holds/repeat/graduation and conflicts. Keep historical enrollment. Print transfer/withdrawal certificates.
 
+### Effective dates and bounded lists (review fixes)
+
+- Advance rollover previews are allowed. Approval must not modify a student's enrollment or graduation status before the target academic year starts in the school's configured timezone. Revalidate the preview and selected enrollments at approval; preserve source history.
+- Admissions search supports scoped, stable cursor pagination. The selected source-year rollover preview supports at least the PRD's 2,000-student baseline, with bounded validation and reviewable pages.
+
 ## Offline policy
 
 Online approval and commit. Documents use private upload rules.

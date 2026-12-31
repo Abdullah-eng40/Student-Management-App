@@ -21,7 +21,7 @@ export const workspace = {
       history: { label: "History", title: "History" },
       classes: { label: "Class", title: "Classes" },
       results: { label: "Result", title: "Results" },
-      announcements: { label: "Announcement", short: "Notice", title: "Announcements" },
+      announcements: { label: "Notice", short: "Notice", title: "Announcements" },
       summary: { label: "Summary", title: "Summary" },
     },
   },

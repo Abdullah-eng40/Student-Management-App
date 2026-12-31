@@ -10,7 +10,10 @@ export const GET = apiRoute(async (request, actor) => {
   const query = new URL(request.url).searchParams;
   if (query.has("id")) return await readApplication(actor, readId(query.get("id"))) ?? missingRecord();
   if (query.get("view") === "settings") return intakeSettings(actor);
-  return listApplications(actor, query.get("q") ?? "", z.enum(applicationStatuses).safeParse(query.get("status")).data ?? null);
+  const page = await listApplications(actor, query.get("q") ?? "", z.enum(applicationStatuses).safeParse(query.get("status")).data ?? null,
+    query.has("after") ? readId(query.get("after")) : null);
+  // Preserve the existing list response; clients can use the last ID as the next cursor.
+  return page.items;
 });
 
 export const POST = apiRoute(async (request, actor, requestId) => {

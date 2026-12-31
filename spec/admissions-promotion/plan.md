@@ -72,3 +72,11 @@ Use same-origin API and central server-side checks for protected operations. Add
 ## 3. Verify the release gate
 
 Rerun the test suite for this slice, including denial cases and any required staging or device checks. Verify the [offline policy](spec.md#offline-policy) and record results against the [PRD](../../School%20Management%20System%20-%20Management%20Admin%20PRD.md) release gate before enabling access.
+
+
+### Review regression contract (31 December 2026)
+
+- `GET /api/v1/admissions` keeps its array response and accepts an optional scoped UUID `after` cursor. Results are ordered by name then ID, at most 100 per page; the UI preserves search/status filters and exposes the next cursor/first page.
+- `GET /api/v1/promotions?sourceYearId=<uuid>` exposes only that authorized campus/year's active cohort; the preview is bounded to 2,000 rows and 500 class mappings. Review/exception and selection controls display 50 rows at a time while preserving explicit choices. Preview returns `approvableOn` and `canApplyNow`. The approval transaction checks the school's local date again and rejects premature or stale approvals before any enrollment/status change.
+- The Home entry is shown only for an enabled admissions tenant and authorized role. Nested admissions/student routes keep Home active; locale and inclusive accessibility remain intact. Use existing shared scope/auth and design tokens; do not implement the app-shell theme feature or separate file/transfer features here.
+- Tests: use the isolated `review-seed.mjs` scenarios for 2,000 students, 101 matching applications, early and post-boundary approval/withdrawal, stale replay and distinct conversion operation IDs. Browser checks exercise English and Urdu RTL, 320/360/390/1280 widths, paging and explicit approval disablement. Existing scoped withdrawal rollback and certificates remain covered.

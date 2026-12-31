@@ -231,13 +231,33 @@ export function convertApplication(actor: Actor, input: Conversion, key: string,
   }));
 }
 
-export function listApplications(actor: Actor, search: string, status: ApplicationStatus | null = null) {
-  return inScope(actor, async (connection) => (await connection.query<Pick<Application, "id" | "name" | "status">>(
-    `select id, name, status from school_admin.applications
-     where ($1 = '' or strpos(lower(name), lower($1)) > 0 or strpos(lower(coalesce(source, '')), lower($1)) > 0)
-       and ($2::text is null or status = $2)
-     order by name, id limit 100`, [search.slice(0, 100), status],
-  )).rows);
+const applicationPageSize = 100;
+
+export function listApplications(actor: Actor, search: string, status: ApplicationStatus | null = null, after: string | null = null) {
+  return inScope(actor, async (connection) => {
+    const cursor = after ? (await connection.query<{ name: string; id: string }>(
+      "select name,id from school_admin.applications where id=$1", [after],
+    )).rows[0] : null;
+    if (after && !cursor) missingRecord();
+    const { rows } = await connection.query<Pick<Application, "id" | "name" | "status">>(
+      `select id, name, status from school_admin.applications
+       where ($1 = '' or strpos(lower(name), lower($1)) > 0 or strpos(lower(coalesce(source, '')), lower($1)) > 0)
+         and ($2::text is null or status = $2)
+         and ($3::text is null or (name,id) > ($3::text,$4::uuid))
+       order by name, id limit $5`,
+      [search.slice(0, 100), status, cursor?.name ?? null, cursor?.id ?? null, applicationPageSize + 1],
+    );
+    const items = rows.slice(0, applicationPageSize);
+    return { items, nextCursor: rows.length > applicationPageSize ? items.at(-1)?.id ?? null : null };
+  });
+}
+
+// Academic operations use the school's configured local calendar, not the database host's timezone.
+export async function schoolLocalDate(connection: PoolClient, actor: Actor) {
+  const { rows: [record] } = await connection.query<{ today: string }>(
+    "select (now() at time zone timezone)::date::text as today from school_admin.schools where id=$1", [actor.school_id],
+  );
+  return record?.today ?? missingRecord();
 }
 
 export function intakeClasses(actor: Actor) {
