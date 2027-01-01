@@ -183,6 +183,10 @@ export function syncProjection(workspace:WorkspaceScope){
       const wasSnapshot=Boolean(next.snapshotAfter);
       const page=pullSchema.parse(await api("/api/v1/sync/pull?deviceId="+row.scope.deviceId+"&cursor="+next.cursor+(next.snapshotAfter?"&snapshotAfter="+next.snapshotAfter:"")));
       if(epoch!==generation||!sameWorkspace(page.device.scope,workspace)||page.device.scope.deviceId!==row.scope.deviceId)throw new Error("Device scope changed.");
+      // A completed response can arrive after connectivity changed; preserve the last
+      // committed projection instead of treating that stale server time as clock skew.
+      // Locally expired or rolled-back leases are still denied by readProjection.
+      if(!navigator.onLine)return status(next);
       verifyClock(page.device);
       const byId=new Map((page.reset?[]:next.notices).map(n=>[n.id,n]));
       for(const change of page.changes){if(change.notice)byId.set(change.entityId,change.notice);else byId.delete(change.entityId);}
