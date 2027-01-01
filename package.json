@@ -6,6 +6,7 @@
     "node": "^22.0.0"
   },
   "scripts": {
+    "postinstall": "node scripts/copy-pdfjs-assets.mjs",
     "dev": "next dev --turbopack",
     "build": "next build --turbopack",
     "start": "next start",
