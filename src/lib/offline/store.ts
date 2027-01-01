@@ -15,7 +15,7 @@ const dataSchema=z.object({
   outbox:z.array(outboxEntrySchema).default([]),
 });
 type Projection=z.infer<typeof dataSchema>;
-type VaultRow={workspace:string; scope:TrustedDevice["scope"]; envelope:VaultEnvelope; sealed:Ciphertext; revoked:boolean; hasPending?:boolean};
+type VaultRow={workspace:string; scope:TrustedDevice["scope"]; envelope:VaultEnvelope; sealed:Ciphertext; revoked:boolean; hasPending?:boolean; requiresAuth?:boolean};
 class OfflineDatabase extends Dexie {
   vaults!:Table<VaultRow,string>;
   meta!:Table<{key:string;workspace:string},string>;
@@ -46,7 +46,7 @@ export async function leaveOfflineWorkspace(){
 export async function lastOfflineWorkspace():Promise<WorkspaceScope|null>{
   const last=await database().meta.get("lastWorkspace");
   const row=last?await database().vaults.get(last.workspace):undefined;
-  return row&&!row.revoked?row.scope:null;
+  return row&&!row.revoked&&!row.requiresAuth?row.scope:null;
 }
 async function registerShell(){
   if("serviceWorker" in navigator)try{await navigator.serviceWorker.register("/offline-shell.js",{scope:"/"});}catch{ /* Menu remains available online; cold reopen is not guaranteed. */ }
@@ -73,11 +73,11 @@ function verifyClock(device:TrustedDevice){
 export async function vaultExists(workspace:WorkspaceScope){
   return Boolean(await database().vaults.get(workspaceKey(workspace)));
 }
-async function projection(row:VaultRow,key:CryptoKey){
+async function projection(row:VaultRow,key:CryptoKey,onlineRecheck=false){
   if(row.revoked)throw new Error("Device trust was revoked.");
   const data=dataSchema.parse(await decryptValue(key,row.sealed,row.scope,"projection"));
   if(!sameWorkspace(row.scope,data.device.scope)||row.scope.deviceId!==data.device.scope.deviceId
-     ||!leaseValid(data.device.lease,Date.now(),data.lastSeen))throw new Error("Offline lease expired or the device clock changed.");
+     ||(!onlineRecheck&&(row.requiresAuth||!leaseValid(data.device.lease,Date.now(),data.lastSeen))))throw new Error("Offline lease expired or the device clock changed.");
   return data;
 }
 class OfflineStorageError extends Error {}
@@ -120,15 +120,24 @@ export async function unlockPartition(workspace:WorkspaceScope,passphrase:string
     const row=await database().vaults.get(workspaceKey(workspace));
     if(!row||!sameWorkspace(row.scope,workspace))throw new Error("No trusted device in this workspace.");
     const key=await unlockVault(passphrase,row.envelope,row.scope);
-    const data=await projection(row,key);
-    if(navigator.onLine){
-      const status=deviceSchema.parse(await api("/api/v1/sync/status?deviceId="+row.scope.deviceId));
-      if(!sameWorkspace(status.scope,workspace)||status.scope.deviceId!==row.scope.deviceId)throw new Error("The active workspace changed.");
-      verifyClock(status);
+    const online=navigator.onLine;
+    let data=await projection(row,key,online);
+    if(online){
+      try{
+        const status=deviceSchema.parse(await api("/api/v1/sync/status",{deviceId:row.scope.deviceId,personal:true}));
+        if(!sameWorkspace(status.scope,workspace)||status.scope.deviceId!==row.scope.deviceId)throw new Error("The active workspace changed.");
+        verifyClock(status);data={...data,device:status};
+      }catch(error){
+        if(error instanceof SyncRequestError&&[401,403,404,409].includes(error.status)){
+          await database().vaults.put({...row,requiresAuth:true,revoked:error.status===409||error.status===403||error.status===404});
+          await leaveOfflineWorkspace();
+        }
+        throw error;
+      }
       await database().meta.put({key:"lastWorkspace",workspace:row.workspace});
       void registerShell();
     }
-    await save(row,key,{...data,lastSeen:Date.now()});
+    await save({...row,requiresAuth:false},key,{...data,lastSeen:Date.now()});
     lockVault(true);active={workspace:row.workspace,key};notify();
   });
 }
@@ -140,7 +149,7 @@ async function withUnlocked<T>(workspace:WorkspaceScope,work:(row:VaultRow,key:C
     if(!row)throw new Error("Offline storage is missing.");
     try{const data=await projection(row,current.key);return await work(row,current.key,data,epoch);}
     catch(error){if(error instanceof SyncRequestError&&[401,403,404].includes(error.status)){
-      await database().vaults.put({...row,revoked:true});
+      await database().vaults.put({...row,requiresAuth:true,revoked:error.status!==401});
       await leaveOfflineWorkspace();
     }else if(!(error instanceof SyncRequestError)&&!(error instanceof OfflineStorageError))lockVault();
     throw error;}
