@@ -42,7 +42,7 @@ export function DevicePanel({scope,locale,compact=false}:{scope:WorkspaceScope;l
       </dl>}
       {!compact&&<div className="admissions-controls">
         <button onClick={()=>void run(()=>Promise.resolve(),true)} disabled={busy||status.paused}>{copy.sync}</button>
-        <button onClick={()=>void run(()=>pauseProjection(scope,!status.paused),!status.paused)} disabled={busy}>{status.paused?copy.resume:copy.pause}</button>
+        <button onClick={()=>void run(()=>pauseProjection(scope,!status.paused),status.paused)} disabled={busy}>{status.paused?copy.resume:copy.pause}</button>
         <button onClick={()=>void run(()=>retryOfflineWork(scope),true)} disabled={busy||status.paused||!status.pending}>{copy.retry}</button>
         <button onClick={()=>{lockVault(true);void refresh();}}>{copy.lock}</button>
       </div>}
