@@ -17,7 +17,7 @@ export function useVault(scope:WorkspaceScope){
   useEffect(()=>{
     let active=true;
     const handle=()=>{if(active)void refresh(false);};
-    const sync=()=>{if(active&&document.visibilityState!=="hidden")void refresh(true);};
+    const sync=()=>{if(active&&document.visibilityState!=="hidden")void refresh(false);};
     const unsubscribe=subscribeVault(handle);
     window.addEventListener("online",sync);
     window.addEventListener("offline",handle);
