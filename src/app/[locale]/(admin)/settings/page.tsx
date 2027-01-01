@@ -4,7 +4,7 @@ import { readLocale, type LocaleProps } from "@/lib/i18n/locale-params";
 import { requirePageActor } from "@/lib/server/session";
 import { describeSession, listCampuses, readSchool } from "@/lib/server/tenancy";
 import { permits } from "@/lib/tenancy-permissions";
-import { offlineSyncEnabled } from "@/lib/server/offline-sync";
+import { offlineSyncEnabled,workspaceScope } from "@/lib/server/offline-sync";
 import { offlineCopy } from "@/lib/i18n/offline";
 
 export default async function SettingsPage({ params }: LocaleProps) {
@@ -20,7 +20,7 @@ export default async function SettingsPage({ params }: LocaleProps) {
         <h2 id="tenant-scope">Active school and campus</h2>
         <p>{current?.schoolName} · {current?.campusName}</p>
         {session.scopes.filter((scope) => scope !== current).map((scope) => (
-          <SettingsForm key={scope.campusId} endpoint="/api/v1/auth/session"
+          <SettingsForm key={scope.campusId} endpoint="/api/v1/auth/session" offlineScope={offlineSyncEnabled()?workspaceScope(actor):undefined} locale={locale}
             label={`Switch to ${scope.schoolName}, ${scope.campusName}`} redirectTo={`/${locale}/settings`}>
             <input type="hidden" name="schoolId" value={scope.schoolId} />
             <input type="hidden" name="campusId" value={scope.campusId} />
@@ -69,7 +69,7 @@ export default async function SettingsPage({ params }: LocaleProps) {
       {actor.admissions_enabled && permits(actor.role, "admissions") &&
         <Link className="admissions-link" href={`/${locale}/admissions`}>Admissions</Link>}
       {offlineSyncEnabled() && <Link className="admissions-link" href={`/${locale}/settings/sync`}>{offlineCopy[locale].title}</Link>}
-      <SettingsForm endpoint="/api/v1/auth/logout" label="Sign out" redirectTo={`/${locale}/login`} />
+      <SettingsForm endpoint="/api/v1/auth/logout" offlineScope={offlineSyncEnabled()?workspaceScope(actor):undefined} locale={locale} label="Sign out" redirectTo={`/${locale}/login`} />
     </section>
   );
 }
