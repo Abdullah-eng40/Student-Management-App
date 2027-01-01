@@ -148,8 +148,8 @@ async function withUnlocked<T>(workspace:WorkspaceScope,work:(row:VaultRow,key:C
     const row=await database().vaults.get(current.workspace);
     if(!row)throw new Error("Offline storage is missing.");
     try{const data=await projection(row,current.key);return await work(row,current.key,data,epoch);}
-    catch(error){if(error instanceof SyncRequestError&&[401,403,404].includes(error.status)){
-      await database().vaults.put({...row,requiresAuth:true,revoked:error.status!==401});
+    catch(error){if(error instanceof SyncRequestError&&[401,403,404,409].includes(error.status)){
+      await database().vaults.put({...row,requiresAuth:true,revoked:error.status===403||error.status===404});
       await leaveOfflineWorkspace();
     }else if(!(error instanceof SyncRequestError)&&!(error instanceof OfflineStorageError))lockVault();
     throw error;}
@@ -204,7 +204,7 @@ export function syncProjection(workspace:WorkspaceScope){
           return result?transition(entry,result,Date.now()):entry;
         })};
       }catch(error){
-        if(error instanceof SyncRequestError&&[401,403,404].includes(error.status))throw error;
+        if(error instanceof SyncRequestError&&[401,403,404,409].includes(error.status))throw error;
         next={...next,outbox:next.outbox.map(entry=>ids.has(entry.mutation.mutationId)
           ?transition(entry,{mutationId:entry.mutation.mutationId,state:error instanceof SyncRequestError&&error.status===400?"blocked":"retry"},Date.now()):entry)};
       }
