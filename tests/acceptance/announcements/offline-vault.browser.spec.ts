@@ -16,7 +16,13 @@ test("trusted partition requires the passphrase after reload and supports lockin
     await page.getByLabel("Offline passphrase").fill("synthetic-offline-passphrase");
     await page.getByRole("button",{name:"Unlock device"}).click();
     await expect(page.getByText("Trusted device",{exact:true})).toBeVisible();
-    await page.getByRole("button",{name:"Lock device"}).click();
+    const second=await context.newPage();
+    await second.goto("/en/settings/sync");
+    await second.getByLabel("Offline passphrase").fill("synthetic-offline-passphrase");
+    await second.getByRole("button",{name:"Unlock device"}).click();
+    await expect(second.getByText("Trusted device",{exact:true})).toBeVisible();
     await expect(page.getByText("Offline vault locked",{exact:true})).toBeVisible();
+    await second.getByRole("button",{name:"Lock device"}).click();
+    await expect(second.getByText("Offline vault locked",{exact:true})).toBeVisible();
   } finally { await context.close(); }
 });
