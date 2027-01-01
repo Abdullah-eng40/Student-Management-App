@@ -25,6 +25,15 @@ export const pullSchema = z.object({
 export type TrustedDevice = z.infer<typeof deviceSchema>;
 export type CachedNotice = z.infer<typeof noticeProjection>;
 export type PullPage = z.infer<typeof pullSchema>;
+export const draftPayload=z.strictObject({title:z.string().trim().min(1).max(150),description:z.string().trim().min(1).max(5000),expiresAt:z.iso.datetime({offset:true})});
+export const mutationSchema=z.strictObject({mutationId:z.uuid(),entityId:z.uuid(),operation:z.literal("notice.createDraft"),baseVersion:z.literal(0),sequence:z.number().int().positive(),prerequisites:z.array(z.uuid()).max(20),payload:draftPayload});
+export const pushSchema=z.strictObject({deviceId:z.uuid(),mutations:z.array(mutationSchema).min(1).max(20)}).refine(v=>new Set(v.mutations.map(m=>m.mutationId)).size===v.mutations.length);
+export const mutationResultSchema=z.discriminatedUnion("state",[
+ z.object({mutationId:z.uuid(),state:z.literal("acknowledged"),outcome:z.object({noticeId:z.uuid()})}),
+ z.object({mutationId:z.uuid(),state:z.enum(["blocked","conflict","retry","needs-auth","forbidden"])}),
+]);
+export type SyncMutation=z.infer<typeof mutationSchema>;
+export type MutationResult=z.infer<typeof mutationResultSchema>;
 export function sameWorkspace(a:WorkspaceScope,b:WorkspaceScope) {
   return a.schoolId===b.schoolId && a.campusId===b.campusId && a.actorId===b.actorId && a.role===b.role;
 }
