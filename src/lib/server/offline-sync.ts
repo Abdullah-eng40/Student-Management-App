@@ -5,9 +5,11 @@ import { randomUUID } from "node:crypto";
 import { writeNoticeInScope } from "./announcements";
 import { conflict, missingRecord } from "./admissions-api";
 import { HttpError, inScope, type Actor } from "./database";
-import { announcementsEnabled,requireCapability } from "./session";
+import { announcementsEnabled,classesCatalogEnabled,requireCapability } from "./session";
+import { currentSchoolDay } from "./catalog-read";
+import { schoolDate } from "@/lib/classes-calendar/contracts";
 import { permits } from "@/lib/tenancy-permissions";
-import { cursorSchema, maxOfflineRosterSize, pullSchema, rosterPullSchema, type TrustedDevice,type SyncMutation,type MutationResult } from "@/lib/offline/contracts";
+import { catalogPullSchema, cursorSchema, maxOfflineCatalogSize, maxOfflineRosterSize, pullSchema, rosterPullSchema, type TrustedDevice,type SyncMutation,type MutationResult } from "@/lib/offline/contracts";
 
 export function offlineSyncEnabled() {
   return process.env.OFFLINE_SYNC_ENABLED === "true";
@@ -87,7 +89,7 @@ export function offlineRosterClasses(actor: Actor) {
       `select c.id, c.name || ' · ' || y.name as label
        from school_admin.classes c
        join school_admin.academic_years y on (y.school_id,y.campus_id,y.id)=(c.school_id,c.campus_id,c.year_id)
-       where $1::date between y.starts_on and y.ends_on
+       where c.archived_at is null and y.archived_at is null and $1::date between y.starts_on and y.ends_on
        order by c.name,c.id limit 100`, [today],
     );
     return rows;
@@ -104,7 +106,7 @@ export function pullOfflineRoster(actor: Actor, deviceId: string, classId: strin
       `select c.name || ' · ' || y.name as label
        from school_admin.classes c
        join school_admin.academic_years y on (y.school_id,y.campus_id,y.id)=(c.school_id,c.campus_id,c.year_id)
-       where c.id=$1 and $2::date between y.starts_on and y.ends_on`, [classId, today],
+       where c.id=$1 and c.archived_at is null and y.archived_at is null and $2::date between y.starts_on and y.ends_on`, [classId, today],
     );
     if (!selected) throw new HttpError(404, "ROSTER_UNAVAILABLE", "The requested class roster is unavailable.");
     const { rows: students } = await connection.query(
@@ -117,6 +119,30 @@ export function pullOfflineRoster(actor: Actor, deviceId: string, classId: strin
     );
     if (students.length > maxOfflineRosterSize) throw new HttpError(422, "ROSTER_TOO_LARGE", "This class exceeds the offline roster limit.");
     return rosterPullSchema.parse({ device, roster: { classId, label: selected.label, savedAt: Date.now(), students } });
+  });
+}
+
+export function pullOfflineCatalog(actor: Actor, deviceId: string, requested: string | null) {
+  requireSync();
+  if (!classesCatalogEnabled()) throw new HttpError(422, "CATALOG_UNAVAILABLE", "Offline class calendar is unavailable.");
+  requireCapability(actor, "catalog");
+  const date = schoolDate.optional().safeParse(requested ?? undefined);
+  if (!date.success) throw new HttpError(400, "INVALID_REQUEST", "Check the school date.");
+  return inScope(actor, async connection => {
+    const device = await verifiedDevice(connection, actor, deviceId);
+    const day = await currentSchoolDay(connection, actor, date.data);
+    const { rows: classes } = await connection.query(
+      `select c.id,c.name,y.name as year from school_admin.classes c
+        join school_admin.academic_years y on (y.school_id,y.campus_id,y.id)=(c.school_id,c.campus_id,c.year_id)
+        where c.school_id=$1 and c.campus_id=$2 and c.archived_at is null and y.archived_at is null
+          and $3::date between y.starts_on and y.ends_on order by c.name,c.id limit $4`,
+      [actor.school_id, actor.campus_id, day.date, maxOfflineCatalogSize + 1],
+    );
+    if (classes.length > maxOfflineCatalogSize) {
+      throw new HttpError(422, "CATALOG_TOO_LARGE", "The class catalog exceeds the offline limit.");
+    }
+    return catalogPullSchema.parse({ device, catalog: { date: day.date, timezone: day.timezone,
+      working: day.working, override: day.override?.name ?? null, savedAt: Date.now(), classes } });
   });
 }
 
