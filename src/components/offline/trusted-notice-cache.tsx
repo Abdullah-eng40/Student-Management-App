@@ -22,9 +22,9 @@ export function TrustedNoticeCache({scope,locale}:{scope:WorkspaceScope;locale:L
   },[refresh]);
   return <>
     <DevicePanel scope={scope} locale={locale} compact/>
+    {!online&&unlocked(scope)&&["owner","approver","registrar"].includes(scope.role)&&<OfflineDraft scope={scope} locale={locale}/>}
     {!online&&status&&unlocked(scope)&&now!==null&&now<status.expiresAt&&<>
       <p role="status">{copy.offline}</p>
-      {["owner","approver","registrar"].includes(scope.role)&&<OfflineDraft scope={scope} locale={locale}/>}
       <ul className="admissions-list">{status.notices.filter(n=>Date.parse(n.expiresAt)>now).map(n=><li key={n.id}>
         <h3><bdi>{n.title}</bdi></h3><p dir="auto">{n.description}</p>
       </li>)}</ul>
