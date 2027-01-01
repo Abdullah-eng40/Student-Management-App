@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { expect, it } from "vitest";
 import { api, data, record } from "../admissions-promotion/api-fixtures";
-import { campuses, years } from "./fixtures";
+import { campuses } from "./fixtures";
 
 async function blocks(observer: Client, pid: number, blocker: number) {
   for (let attempt = 0; attempt < 150; attempt++) {
@@ -23,9 +23,13 @@ it.each(["archive first", "assignment first"] as const)("serializes class archiv
     headers: { "Idempotency-Key": randomUUID() },
     data: { name: "Synthetic Race Staff", employeeNo: randomUUID() },
   }), 201));
+  const year = record(await data(await registrar.post("/api/v1/years", {
+    headers: { "Idempotency-Key": randomUUID() },
+    data: { name: "Race Year " + order, startsOn: "2026-01-01", endsOn: "2999-12-31" },
+  }), 201));
   const grade = record(await data(await registrar.post("/api/v1/classes", {
     headers: { "Idempotency-Key": randomUUID() },
-    data: { name: "Race Grade " + order, yearId: years.target.id },
+    data: { name: "Race Grade " + order, yearId: year.id },
   }), 201));
   const owner = new Client({ connectionString: maint });
   const waiter = new Client({ connectionString: maint });
