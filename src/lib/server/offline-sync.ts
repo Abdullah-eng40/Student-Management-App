@@ -73,18 +73,31 @@ export function revokeDevice(actor:Actor,id:string,requestId:string) {
     return {deviceId:id,revoked:true};
   });
 }
-export function pullChanges(actor:Actor,id:string,requested:string) {
+export function pullChanges(actor:Actor,id:string,requested:string,snapshotAfter?:string) {
   requireSync();
   if(!cursorSchema.safeParse(requested).success) throw new HttpError(400,"INVALID_REQUEST","Invalid sync cursor.");
   return inScope(actor,async connection=>{
     const device=await verifiedDevice(connection,actor,id);
     // Return a reset rather than letting a foreign/future cursor hide changes.
-    const {rows:[counter]}=await connection.query<{cursor:string}>("select cursor::text from school_admin.school_change_counters where school_id=$1",[actor.school_id]);
+    const {rows:[counter]}=await connection.query<{cursor:string;floor:string}>("select cursor::text,retained_through::text as floor from school_admin.school_change_counters where school_id=$1",[actor.school_id]);
     const high=counter?.cursor ?? "0";
-    const reset=BigInt(requested)>BigInt(high);
-    const from=reset?"0":requested;
+    const reset=BigInt(requested)>BigInt(high)||BigInt(requested)<BigInt(counter?.floor??"0");
+    const from=requested;
     if(!announcementsEnabled()||!permits(actor.role,"announcements")) {
       return pullSchema.parse({device,cursor:"0",more:false,reset:true,changes:[]});
+    }
+    if(reset||snapshotAfter){
+      const watermark=reset?high:requested;
+      const after=reset?null:snapshotAfter;
+      const {rows}=await connection.query(
+        `select $1::text as cursor,id as "entityId",version,
+          jsonb_build_object('id',id,'title',title,'description',description,
+           'expiresAt',to_char(expires_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'status','published') as notice
+         from school_admin.announcements where status='published' and published_at<=now() and expires_at>now()
+         and ($2::uuid is null or id>$2) order by id limit 101`,[watermark,after]);
+      const changes=rows.slice(0,100);
+      return pullSchema.parse({device,cursor:watermark,more:rows.length>100,reset,changes,
+        ...(rows.length>100?{snapshotAfter:changes.at(-1)?.entityId}:{})});
     }
     const {rows}=await connection.query(
       `select c.cursor::text,c.entity_id as "entityId",c.version,
