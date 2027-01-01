@@ -26,6 +26,19 @@ test("offline draft is encrypted and preserved through pause, lost ACK and retry
     const future=new Date(Date.now()+3_600_000);
     const local=new Date(future.getTime()-future.getTimezoneOffset()*60_000).toISOString().slice(0,16);
     await form.getByLabel("Expiry (device time)").fill(local);
+    await page.evaluate(()=>{
+      const original=IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put=function(value,key){
+        if(this.name==="vaults")throw new DOMException("Synthetic quota","QuotaExceededError");
+        return original.call(this,value,key);
+      };
+      window.addEventListener("restore-test-quota",()=>{IDBObjectStore.prototype.put=original;},{once:true});
+    });
+    await form.getByRole("button",{name:"Save local draft"}).click();
+    await expect(form.getByLabel("Title",{exact:true})).toHaveValue(title);
+    await expect(form.getByRole("button",{name:"Save local draft"}).locator("..").getByRole("alert")).toBeVisible();
+    await expect(form.getByText("Draft queued, not published.")).toHaveCount(0);
+    await page.evaluate(()=>window.dispatchEvent(new Event("restore-test-quota")));
     await form.getByRole("button",{name:"Save local draft"}).click();
     await expect(form.getByText("Draft queued, not published.")).toBeVisible();
     const stored=await page.evaluate(async()=>{
