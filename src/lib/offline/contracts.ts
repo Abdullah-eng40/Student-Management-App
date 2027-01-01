@@ -9,7 +9,7 @@ export const leaseSchema = z.object({ issuedAt:z.number().int(), expiresAt:z.num
 export const deviceSchema = z.object({scope:scopeSchema,lease:leaseSchema,serverTime:z.number().int()});
 export const enrollSchema = z.object({deviceId:z.uuid(),personal:z.literal(true)}).strict();
 export const deviceIdSchema = z.object({deviceId:z.uuid()}).strict();
-export const cursorSchema = z.string().regex(/^(0|[1-9][0-9]{0,18})$/).refine(value=>BigInt(value)<=9223372036854775807n);
+export const cursorSchema = z.string().regex(/^(0|[1-9][0-9]{0,18})$/).refine(value=>BigInt(value)<=BigInt("9223372036854775807"));
 export const noticeProjection = z.object({
   id:z.uuid(),title:z.string().min(1).max(150),description:z.string().max(5000),
   expiresAt:z.iso.datetime({offset:true}),status:z.literal("published"),
