@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { api, data, expectDenied, record } from "../admissions-promotion/api-fixtures";
-import { classDate, classes } from "./fixtures";
+import { classDate, classes, years } from "./fixtures";
 
 test("catalog projection is metadata only and never leaves the approved deviceâ€™s campus scope", async () => {
   const actor = await api("registrar");
@@ -13,7 +13,7 @@ test("catalog projection is metadata only and never leaves the approved deviceâ€
   const response = await actor.get(query);
   const projection = record(record(await data(response)).catalog);
   expect(projection).toMatchObject({ date: classDate, timezone: "Asia/Karachi", classes: expect.arrayContaining([
-    { id: classes.promoted.id, name: classes.promoted.label, year: "2026-27" },
+    { id: classes.promoted.id, name: classes.promoted.label, year: years.target.label },
   ])});
   expect(JSON.stringify(projection)).not.toMatch(/student|staff|admissionNo|document/i);
   expect(response.headers()["cache-control"]).toBe("private, no-store");
