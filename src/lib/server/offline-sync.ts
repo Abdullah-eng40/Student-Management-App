@@ -44,8 +44,13 @@ export function enrollDevice(actor:Actor,id:string,requestId:string) {
   return inScope(actor,async connection=>{
     const {rows:[existing]}=await connection.query<DeviceRow>("select id,role,issued_at,expires_at,revoked_at from school_admin.sync_devices where id=$1 for update",[id]);
     if(existing) {
-      if(existing.revoked_at || existing.role!==actor.role || existing.expires_at.getTime()<=Date.now()) conflict("That device grant cannot be reused.");
-      return describe(actor,existing);
+      if(existing.revoked_at||existing.role!==actor.role) conflict("That device grant cannot be reused.");
+      if(existing.expires_at.getTime()>Date.now())return describe(actor,existing);
+      const {rows:[renewed]}=await connection.query<DeviceRow>(`with clock as (select clock_timestamp() as issued)
+        update school_admin.sync_devices set issued_at=clock.issued,expires_at=clock.issued+make_interval(hours=>$2)
+        from clock where id=$1 returning id,role,issued_at,expires_at,revoked_at`,[id,leaseHours()]);
+      await audit(connection,actor,"sync.device.renew",id,requestId,{});
+      return describe(actor,renewed);
     }
     const {rows:[row]}=await connection.query<DeviceRow>(
       `with clock as (select clock_timestamp() as issued)
