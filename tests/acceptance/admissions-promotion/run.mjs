@@ -130,6 +130,8 @@ try {
     SUPABASE_URL: `http://127.0.0.1:${auth.address().port}`, SUPABASE_AUTH_KEY: syntheticAuthKey, SUPABASE_SERVICE_ROLE_KEY: syntheticStorageKey,
     CRON_SECRET: syntheticCronSecret,
     ANNOUNCEMENTS_ENABLED: suite === "announcements" ? "true" : "false",
+    OFFLINE_SYNC_ENABLED: suite === "announcements" ? "true" : "false",
+    OFFLINE_LEASE_HOURS: "24",
     NOTICE_LOG_RETENTION_DAYS: "30",
     APP_SESSION_HOURS: "12",
     NEXT_PUBLIC_SUPABASE_URL: "", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "" };
