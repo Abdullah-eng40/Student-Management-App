@@ -18,7 +18,7 @@ create policy sync_device_scope on school_admin.sync_devices to school_admin_run
   campus_id = nullif(current_setting('school_admin.campus_id',true),'')::uuid and
   member_id = nullif(current_setting('school_admin.member_id',true),'')::uuid
 );
-grant select, insert (id,school_id,campus_id,member_id,role,issued_at,expires_at), update (revoked_at)
+grant select, insert (id,school_id,campus_id,member_id,role,issued_at,expires_at), update (revoked_at,issued_at,expires_at)
   on school_admin.sync_devices to school_admin_runtime;
 
 create table school_admin.school_change_counters (
