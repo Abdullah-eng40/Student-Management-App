@@ -3,7 +3,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
-import { lockVault,hasPendingOfflineWork } from "@/lib/offline/store";
+import { lockVault,hasPendingOfflineWork,leaveOfflineWorkspace } from "@/lib/offline/store";
 import type { WorkspaceScope } from "@/lib/offline/contracts";
 import type { Locale } from "@/lib/i18n/routing";
 import { offlineCopy } from "@/lib/i18n/offline";
@@ -35,6 +35,7 @@ export function SettingsForm({ endpoint, method = "POST", label, action, targetI
         try{pending=await hasPendingOfflineWork(offlineScope);}
         catch{if(!window.confirm(offlineCopy[locale].storageWarning))return;pending=false;}
         if(pending&&!window.confirm(offlineCopy[locale].leaveWarning))return;
+        try{await leaveOfflineWorkspace();}catch{lockVault(true);}
       }
       const response = await fetch(endpoint, {
         method, cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command),
