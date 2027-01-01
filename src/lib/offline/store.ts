@@ -23,7 +23,7 @@ class OfflineDatabase extends Dexie {
 }
 let db:OfflineDatabase|undefined;
 function database(){return db??=new OfflineDatabase();}
-let active:{workspace:string;key:CryptoKey}|null=null;
+let active:{workspace:string;scope:WorkspaceScope;key:CryptoKey}|null=null;
 let generation=0;
 const listeners=new Set<()=>void>();
 let channel:BroadcastChannel|undefined;
@@ -39,6 +39,7 @@ export function lockVault(allTabs=false){
   if(allTabs){broadcast();channel?.postMessage("lock");}
 }
 export function unlocked(workspace:WorkspaceScope){return active?.workspace===workspaceKey(workspace);}
+export function activeOfflineWorkspace(){return active?.scope??null;}
 export async function leaveOfflineWorkspace(){
   lockVault(true);
   await database().meta.delete("lastWorkspace");
@@ -71,7 +72,12 @@ function verifyClock(device:TrustedDevice){
   if(Math.abs(Date.now()-device.serverTime)>60_000)throw new Error("Correct the device clock before using offline data.");
 }
 export async function vaultExists(workspace:WorkspaceScope){
-  return Boolean(await database().vaults.get(workspaceKey(workspace)));
+  const key=workspaceKey(workspace);
+  if(navigator.onLine){
+    const last=await database().meta.get("lastWorkspace");
+    if(last&&last.workspace!==key)await leaveOfflineWorkspace();
+  }
+  return Boolean(await database().vaults.get(key));
 }
 async function projection(row:VaultRow,key:CryptoKey,onlineRecheck=false){
   if(row.revoked)throw new Error("Device trust was revoked.");
@@ -110,7 +116,7 @@ export async function enrollVault(workspace:WorkspaceScope,passphrase:string){
       try{await api("/api/v1/devices/revoke",{deviceId});}catch{ /* grant expires automatically */ }
       throw error;
     }
-    lockVault(true);active={workspace:workspaceId,key};notify();
+    lockVault(true);active={workspace:workspaceId,scope:workspace,key};notify();
     if(navigator.storage?.persist)void navigator.storage.persist().catch(()=>false);
     void registerShell();
   });
@@ -138,7 +144,7 @@ export async function unlockPartition(workspace:WorkspaceScope,passphrase:string
       void registerShell();
     }
     await save({...row,requiresAuth:false},key,{...data,lastSeen:Date.now()});
-    lockVault(true);active={workspace:row.workspace,key};notify();
+    lockVault(true);active={workspace:row.workspace,scope:workspace,key};notify();
   });
 }
 async function withUnlocked<T>(workspace:WorkspaceScope,work:(row:VaultRow,key:CryptoKey,data:Projection,epoch:number)=>Promise<T>){
