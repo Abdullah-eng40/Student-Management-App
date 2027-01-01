@@ -3,7 +3,6 @@ import { z } from "zod";
 import { createVault, decryptValue, encryptValue, leaseValid, unlockVault, type Ciphertext, type VaultEnvelope } from "./crypto";
 import { cursorSchema, deviceSchema, noticeProjection, pullSchema, sameWorkspace, workspaceKey, draftPayload,mutationResultSchema,type CachedNotice,type TrustedDevice,type WorkspaceScope } from "./contracts";
 import { eligible,outboxEntrySchema,pendingCount,transition,type OutboxEntry } from "./queue";
-import { permits,type Role } from "@/lib/tenancy-permissions";
 
 const dataSchema=z.object({
   device:deviceSchema,
@@ -68,9 +67,11 @@ async function projection(row:VaultRow,key:CryptoKey){
      ||!leaseValid(data.device.lease,Date.now(),data.lastSeen))throw new Error("Offline lease expired or the device clock changed.");
   return data;
 }
+class OfflineStorageError extends Error {}
 async function save(row:VaultRow,key:CryptoKey,data:Projection){
   const sealed=await encryptValue(key,data,row.scope,"projection");
-  await database().vaults.put({...row,sealed,hasPending:pendingCount(data.outbox)>0});
+  try{await database().vaults.put({...row,sealed,hasPending:pendingCount(data.outbox)>0});}
+  catch{throw new OfflineStorageError("Local storage could not save this change.");}
 }
 export async function enrollVault(workspace:WorkspaceScope,passphrase:string){
   return exclusive(workspace,async()=>{
@@ -120,7 +121,7 @@ async function withUnlocked<T>(workspace:WorkspaceScope,work:(row:VaultRow,key:C
     try{const data=await projection(row,current.key);return await work(row,current.key,data,epoch);}
     catch(error){if(error instanceof SyncRequestError&&[401,403,404].includes(error.status)){
       await database().vaults.put({...row,revoked:true});lockVault(true);
-    }else if(!(error instanceof SyncRequestError))lockVault();
+    }else if(!(error instanceof SyncRequestError)&&!(error instanceof OfflineStorageError))lockVault();
     throw error;}
   });
 }
@@ -150,7 +151,7 @@ export function syncProjection(workspace:WorkspaceScope){
       const byId=new Map((page.reset?[]:next.notices).map(n=>[n.id,n]));
       for(const change of page.changes){if(change.notice)byId.set(change.entityId,change.notice);else byId.delete(change.entityId);}
       const now=Date.now();
-      const catchup=(page.reset||wasSnapshot)&&!page.more;
+      const catchup=(page.reset||wasSnapshot)&&!page.more&&(page.cursor!=="0"||page.changes.length>0);
       next={...next,device:page.device,cursor:page.cursor,snapshotAfter:page.snapshotAfter,lastSeen:now,
         lastSynced:page.reset?null:page.more||catchup?next.lastSynced:now,
         notices:[...byId.values()].filter(n=>Date.parse(n.expiresAt)>now)};
@@ -189,7 +190,7 @@ export function pauseProjection(workspace:WorkspaceScope,paused:boolean){
   });
 }
 export function queueNoticeDraft(workspace:WorkspaceScope,input:unknown){
-  if(!permits(workspace.role as Role,"announcements"))throw new Error("Notice draft access is not available.");
+  if(!["owner","approver","registrar"].includes(workspace.role))throw new Error("Notice draft access is not available.");
   const payload=draftPayload.parse(input);
   if(Date.parse(payload.expiresAt)<=Date.now())throw new Error("Expiry must be in the future.");
   return withUnlocked(workspace,async(row,key,data,epoch)=>{
