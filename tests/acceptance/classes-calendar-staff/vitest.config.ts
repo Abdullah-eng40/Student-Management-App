@@ -1,1 +1,7 @@
-export { default } from "../admissions-promotion/vitest.config";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  root: fileURLToPath(new URL(".", import.meta.url)),
+  test: { include: ["*.integration.test.ts"], fileParallelism: false },
+});
