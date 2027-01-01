@@ -130,7 +130,7 @@ try {
     DATABASE_URL_RUNTIME: `postgresql://admissions_test:${runtimePassword}@127.0.0.1:${adminPort}/postgres`,
     SUPABASE_URL: `http://127.0.0.1:${auth.address().port}`, SUPABASE_AUTH_KEY: syntheticAuthKey, SUPABASE_SERVICE_ROLE_KEY: syntheticStorageKey,
     CRON_SECRET: syntheticCronSecret,
-    ANNOUNCEMENTS_ENABLED: suite === "announcements" ? "true" : "false",
+    ANNOUNCEMENTS_ENABLED: suite === "announcements" || suite === "classes-calendar-staff" ? "true" : "false",
     OFFLINE_SYNC_ENABLED: suite === "announcements" || suite === "classes-calendar-staff" ? "true" : "false",
     CLASSES_CALENDAR_STAFF_ENABLED: suite === "classes-calendar-staff" ? "true" : "false",
     OFFLINE_LEASE_HOURS: "24",
