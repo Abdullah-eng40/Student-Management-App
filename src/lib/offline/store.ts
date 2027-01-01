@@ -18,7 +18,8 @@ type Projection=z.infer<typeof dataSchema>;
 type VaultRow={workspace:string; scope:TrustedDevice["scope"]; envelope:VaultEnvelope; sealed:Ciphertext; revoked:boolean; hasPending?:boolean};
 class OfflineDatabase extends Dexie {
   vaults!:Table<VaultRow,string>;
-  constructor(){super("school-admin-offline-v1");this.version(1).stores({vaults:"workspace"});}
+  meta!:Table<{key:string;workspace:string},string>;
+  constructor(){super("school-admin-offline-v1");this.version(1).stores({vaults:"workspace"});this.version(2).stores({vaults:"workspace",meta:"key"});}
 }
 let db:OfflineDatabase|undefined;
 function database(){return db??=new OfflineDatabase();}
@@ -38,6 +39,18 @@ export function lockVault(allTabs=false){
   if(allTabs){broadcast();channel?.postMessage("lock");}
 }
 export function unlocked(workspace:WorkspaceScope){return active?.workspace===workspaceKey(workspace);}
+export async function leaveOfflineWorkspace(){
+  lockVault(true);
+  await database().meta.delete("lastWorkspace");
+}
+export async function lastOfflineWorkspace():Promise<WorkspaceScope|null>{
+  const last=await database().meta.get("lastWorkspace");
+  const row=last?await database().vaults.get(last.workspace):undefined;
+  return row&&!row.revoked?row.scope:null;
+}
+async function registerShell(){
+  if("serviceWorker" in navigator)try{await navigator.serviceWorker.register("/offline-shell.js",{scope:"/"});}catch{ /* Menu remains available online; cold reopen is not guaranteed. */ }
+}
 async function exclusive<T>(workspace:WorkspaceScope,work:()=>Promise<T>):Promise<T>{
   if(!navigator.locks)throw new Error("This browser does not support safe offline synchronization.");
   return navigator.locks.request("school-admin-offline:"+workspaceKey(workspace),work);
@@ -87,7 +100,11 @@ export async function enrollVault(workspace:WorkspaceScope,passphrase:string){
       verifyClock(device);
       const data:Projection={device,lastSeen:Date.now(),lastSynced:null,cursor:"0",notices:[],paused:false,outbox:[]};
       const sealed=await encryptValue(key,data,scope,"projection");
-      await database().vaults.add({workspace:workspaceId,scope,envelope,sealed,revoked:false});
+      const storage=database();
+      await storage.transaction("rw",storage.vaults,storage.meta,async()=>{
+        await storage.vaults.add({workspace:workspaceId,scope,envelope,sealed,revoked:false});
+        await storage.meta.put({key:"lastWorkspace",workspace:workspaceId});
+      });
     }catch(error){
       // Best effort revoke an unused grant; never claim local enrollment succeeded.
       try{await api("/api/v1/devices/revoke",{deviceId});}catch{ /* grant expires automatically */ }
@@ -95,6 +112,7 @@ export async function enrollVault(workspace:WorkspaceScope,passphrase:string){
     }
     lockVault(true);active={workspace:workspaceId,key};notify();
     if(navigator.storage?.persist)void navigator.storage.persist().catch(()=>false);
+    void registerShell();
   });
 }
 export async function unlockPartition(workspace:WorkspaceScope,passphrase:string){
@@ -107,6 +125,8 @@ export async function unlockPartition(workspace:WorkspaceScope,passphrase:string
       const status=deviceSchema.parse(await api("/api/v1/sync/status?deviceId="+row.scope.deviceId));
       if(!sameWorkspace(status.scope,workspace)||status.scope.deviceId!==row.scope.deviceId)throw new Error("The active workspace changed.");
       verifyClock(status);
+      await database().meta.put({key:"lastWorkspace",workspace:row.workspace});
+      void registerShell();
     }
     await save(row,key,{...data,lastSeen:Date.now()});
     lockVault(true);active={workspace:row.workspace,key};notify();
@@ -120,7 +140,8 @@ async function withUnlocked<T>(workspace:WorkspaceScope,work:(row:VaultRow,key:C
     if(!row)throw new Error("Offline storage is missing.");
     try{const data=await projection(row,current.key);return await work(row,current.key,data,epoch);}
     catch(error){if(error instanceof SyncRequestError&&[401,403,404].includes(error.status)){
-      await database().vaults.put({...row,revoked:true});lockVault(true);
+      await database().vaults.put({...row,revoked:true});
+      await leaveOfflineWorkspace();
     }else if(!(error instanceof SyncRequestError)&&!(error instanceof OfflineStorageError))lockVault();
     throw error;}
   });
@@ -223,6 +244,6 @@ export async function revokePartition(workspace:WorkspaceScope){
     if(row.hasPending&&!row.revoked)throw new Error("Sync or review pending changes before revoking.");
     await api("/api/v1/devices/revoke",{deviceId:row.scope.deviceId});
     if(row.hasPending){await database().vaults.put({...row,revoked:true});lockVault(true);return;}
-    await database().vaults.delete(row.workspace);lockVault(true);
+    await database().vaults.delete(row.workspace);await leaveOfflineWorkspace();
   });
 }
