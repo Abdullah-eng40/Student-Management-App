@@ -1,7 +1,9 @@
 import Dexie, { type Table } from "dexie";
 import { z } from "zod";
 import { createVault, decryptValue, encryptValue, leaseValid, unlockVault, type Ciphertext, type VaultEnvelope } from "./crypto";
-import { cursorSchema, deviceSchema, noticeProjection, pullSchema, sameWorkspace, workspaceKey, type CachedNotice, type TrustedDevice, type WorkspaceScope } from "./contracts";
+import { cursorSchema, deviceSchema, noticeProjection, pullSchema, sameWorkspace, workspaceKey, draftPayload,mutationResultSchema,type CachedNotice,type TrustedDevice,type WorkspaceScope } from "./contracts";
+import { eligible,outboxEntrySchema,pendingCount,transition,type OutboxEntry } from "./queue";
+import { permits,type Role } from "@/lib/tenancy-permissions";
 
 const dataSchema=z.object({
   device:deviceSchema,
@@ -10,9 +12,10 @@ const dataSchema=z.object({
   cursor:cursorSchema,
   notices:z.array(noticeProjection),
   paused:z.boolean(),
+  outbox:z.array(outboxEntrySchema).default([]),
 });
 type Projection=z.infer<typeof dataSchema>;
-type VaultRow={workspace:string; scope:TrustedDevice["scope"]; envelope:VaultEnvelope; sealed:Ciphertext; revoked:boolean};
+type VaultRow={workspace:string; scope:TrustedDevice["scope"]; envelope:VaultEnvelope; sealed:Ciphertext; revoked:boolean; hasPending?:boolean};
 class OfflineDatabase extends Dexie {
   vaults!:Table<VaultRow,string>;
   constructor(){super("school-admin-offline-v1");this.version(1).stores({vaults:"workspace"});}
@@ -66,7 +69,7 @@ async function projection(row:VaultRow,key:CryptoKey){
 }
 async function save(row:VaultRow,key:CryptoKey,data:Projection){
   const sealed=await encryptValue(key,data,row.scope,"projection");
-  await database().vaults.put({...row,sealed});
+  await database().vaults.put({...row,sealed,hasPending:pendingCount(data.outbox)>0});
 }
 export async function enrollVault(workspace:WorkspaceScope,passphrase:string){
   return exclusive(workspace,async()=>{
@@ -80,7 +83,7 @@ export async function enrollVault(workspace:WorkspaceScope,passphrase:string){
     if(!sameWorkspace(device.scope,workspace)||device.scope.deviceId!==deviceId)throw new Error("The active workspace changed.");
     try{
       verifyClock(device);
-      const data:Projection={device,lastSeen:Date.now(),lastSynced:null,cursor:"0",notices:[],paused:false};
+      const data:Projection={device,lastSeen:Date.now(),lastSynced:null,cursor:"0",notices:[],paused:false,outbox:[]};
       const sealed=await encryptValue(key,data,scope,"projection");
       await database().vaults.add({workspace:workspaceId,scope,envelope,sealed,revoked:false});
     }catch(error){
@@ -120,10 +123,10 @@ async function withUnlocked<T>(workspace:WorkspaceScope,work:(row:VaultRow,key:C
     throw error;}
   });
 }
-export type VaultStatus={notices:CachedNotice[];lastSynced:number|null;expiresAt:number;paused:boolean};
+export type VaultStatus={notices:CachedNotice[];lastSynced:number|null;expiresAt:number;paused:boolean;pending:number;history:OutboxEntry[]};
 function status(data:Projection):VaultStatus{
   return {notices:data.notices.filter(n=>Date.parse(n.expiresAt)>Date.now()),lastSynced:data.lastSynced,
-    expiresAt:data.device.lease.expiresAt,paused:data.paused};
+    expiresAt:data.device.lease.expiresAt,paused:data.paused,pending:pendingCount(data.outbox),history:data.outbox.slice(-100)};
 }
 export function readProjection(workspace:WorkspaceScope){
   return withUnlocked(workspace,async(row,key,data,epoch)=>{
@@ -151,6 +154,28 @@ export function syncProjection(workspace:WorkspaceScope){
       if(epoch!==generation)throw new Error("Offline vault locked.");
       if(!page.more)break;
     }
+    const ready=eligible(next.outbox,Date.now());
+    if(ready.length){
+      const ids=new Set(ready.map(entry=>entry.mutation.mutationId));
+      next={...next,outbox:next.outbox.map(entry=>ids.has(entry.mutation.mutationId)?{...entry,state:"syncing"}:entry)};
+      await save(row,key,next);
+      try{
+        const results=z.array(mutationResultSchema).parse(await api("/api/v1/sync/push",{deviceId:row.scope.deviceId,mutations:ready.map(entry=>entry.mutation)}));
+        if(results.length!==ready.length||new Set(results.map(r=>r.mutationId)).size!==ready.length||results.some(r=>!ids.has(r.mutationId)))throw new Error("Invalid replay response.");
+        if(epoch!==generation)throw new Error("Offline vault locked.");
+        const byId=new Map(results.map(result=>[result.mutationId,result]));
+        next={...next,outbox:next.outbox.map(entry=>{
+          const result=byId.get(entry.mutation.mutationId);
+          return result?transition(entry,result,Date.now()):entry;
+        })};
+      }catch(error){
+        if(error instanceof SyncRequestError&&[401,403,404].includes(error.status))throw error;
+        next={...next,outbox:next.outbox.map(entry=>ids.has(entry.mutation.mutationId)
+          ?transition(entry,{mutationId:entry.mutation.mutationId,state:error instanceof SyncRequestError&&error.status===400?"blocked":"retry"},Date.now()):entry)};
+      }
+      if(epoch!==generation)throw new Error("Offline vault locked.");
+      await save(row,key,next);
+    }
     notify();return status(next);
   });
 }
@@ -159,12 +184,40 @@ export function pauseProjection(workspace:WorkspaceScope,paused:boolean){
     await save(row,key,{...data,paused,lastSeen:Date.now()});notify();return status({...data,paused});
   });
 }
+export function queueNoticeDraft(workspace:WorkspaceScope,input:unknown){
+  if(!permits(workspace.role as Role,"announcements"))throw new Error("Notice draft access is not available.");
+  const payload=draftPayload.parse(input);
+  if(Date.parse(payload.expiresAt)<=Date.now())throw new Error("Expiry must be in the future.");
+  return withUnlocked(workspace,async(row,key,data,epoch)=>{
+    if(data.outbox.length>=100&&pendingCount(data.outbox)>=100)throw new Error("Sync pending changes before saving more.");
+    const sequence=Math.max(0,...data.outbox.map(e=>e.mutation.sequence))+1;
+    const entry:OutboxEntry={mutation:{mutationId:crypto.randomUUID(),entityId:crypto.randomUUID(),operation:"notice.createDraft",baseVersion:0,
+      sequence,prerequisites:[],payload},state:"queued",tries:0,nextAttemptAt:0,createdAt:Date.now()};
+    const pending=data.outbox.filter(e=>e.state!=="acknowledged");
+    const dependencies=new Set(pending.flatMap(e=>e.mutation.prerequisites));
+    const retained=data.outbox.filter(e=>e.state==="acknowledged"&&dependencies.has(e.mutation.mutationId));
+    const recent=data.outbox.filter(e=>e.state==="acknowledged"&&!dependencies.has(e.mutation.mutationId)).slice(-Math.max(1,99-pending.length-retained.length));
+    const next={...data,outbox:[...retained,...recent,...pending,entry].sort((a,b)=>a.mutation.sequence-b.mutation.sequence),lastSeen:Date.now()};
+    if(epoch!==generation)throw new Error("Offline vault locked.");
+    await save(row,key,next);notify();return status(next);
+  });
+}
+export async function hasPendingOfflineWork(workspace:WorkspaceScope){
+  return Boolean((await database().vaults.get(workspaceKey(workspace)))?.hasPending);
+}
+export function retryOfflineWork(workspace:WorkspaceScope){
+  return withUnlocked(workspace,async(row,key,data)=>{
+    const next={...data,outbox:data.outbox.map(e=>["blocked","retry","needs-auth"].includes(e.state)?{...e,state:"queued" as const,nextAttemptAt:0}:e)};
+    await save(row,key,next);notify();
+  });
+}
 export async function revokePartition(workspace:WorkspaceScope){
   return exclusive(workspace,async()=>{
     const row=await database().vaults.get(workspaceKey(workspace));
     if(!row)return;
+    if(row.hasPending&&!row.revoked)throw new Error("Sync or review pending changes before revoking.");
     await api("/api/v1/devices/revoke",{deviceId:row.scope.deviceId});
-    // This slice supports read-only notice metadata. No queued writes are deleted.
+    if(row.hasPending){await database().vaults.put({...row,revoked:true});lockVault(true);return;}
     await database().vaults.delete(row.workspace);lockVault(true);
   });
 }
