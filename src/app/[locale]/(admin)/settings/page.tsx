@@ -4,6 +4,8 @@ import { readLocale, type LocaleProps } from "@/lib/i18n/locale-params";
 import { requirePageActor } from "@/lib/server/session";
 import { describeSession, listCampuses, readSchool } from "@/lib/server/tenancy";
 import { permits } from "@/lib/tenancy-permissions";
+import { offlineSyncEnabled } from "@/lib/server/offline-sync";
+import { offlineCopy } from "@/lib/i18n/offline";
 
 export default async function SettingsPage({ params }: LocaleProps) {
   const locale = await readLocale(params);
@@ -66,6 +68,7 @@ export default async function SettingsPage({ params }: LocaleProps) {
       {owner && <Link className="admissions-link" href={`/${locale}/settings/roles`}>Manage campus roles</Link>}
       {actor.admissions_enabled && permits(actor.role, "admissions") &&
         <Link className="admissions-link" href={`/${locale}/admissions`}>Admissions</Link>}
+      {offlineSyncEnabled() && <Link className="admissions-link" href={`/${locale}/settings/sync`}>{offlineCopy[locale].title}</Link>}
       <SettingsForm endpoint="/api/v1/auth/logout" label="Sign out" redirectTo={`/${locale}/login`} />
     </section>
   );
