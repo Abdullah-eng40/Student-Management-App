@@ -6,7 +6,9 @@ Follow the [feature specification](spec.md) and [tasks](tasks.md).
 
 Start from [School onboarding, tenancy and access control](../tenancy-auth/spec.md), [Private storage, uploads and safe streaming](../private-files/spec.md) and [Trusted offline projection, outbox and sync](../offline-sync/spec.md). Land upstream contracts and authorization fixtures before enabling dependent routes.
 
-Use the existing restricted database role, session store, and synthetic School A/A1, A2 and School B fixtures. The current Notice tab is a scaffold. The shared file routes currently handle admissions records. Notices must extend that service for the notice file policy. Section-level validation, the worker and the trusted offline projection need their own tests as those dependencies land.
+Use the existing restricted database role, session store, and synthetic School A/A1, A2 and School B fixtures. The unreleased Notice tab keeps its existing scaffold. Extend the shared file routes to enforce the notice-specific policy while preserving admissions behavior. Add section-level and trusted offline verification as the corresponding dependencies land.
+
+The online slice uses the existing school, campus, class, enrollment and membership records. The owner can create school-wide notices, the registrar can draft for their campus, and publication requires the existing approval capability. Recipients are snapshotted at publication from active scoped memberships for school and campus notices and from active enrollments for class notices. Section targets require the shared section catalog. Notice files use the shared staging and chunk routes with a separate private Storage bucket.
 
 ## 1. Build the tests
 
@@ -39,3 +41,5 @@ Use same-origin API and central server-side checks for protected operations. Add
 ## 3. Verify the release gate
 
 Rerun the test suite for this slice, including denial cases and any required staging or device checks. Verify the [offline policy](spec.md#offline-policy) and record results against the [PRD](../../School%20Management%20System%20-%20Management%20Admin%20PRD.md) release gate before enabling access.
+
+`ANNOUNCEMENTS_ENABLED` defaults to false. The announcement acceptance runner enables it on its isolated server. Production enablement requires the upstream academic section catalog, trusted-device workflow and remaining private-file validation gates. Configure a school-approved `NOTICE_LOG_RETENTION_DAYS` before enabling access to retained logs. The expiry worker uses the existing `CRON_SECRET` and will need a trusted scheduler after release approval.

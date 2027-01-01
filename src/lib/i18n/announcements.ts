@@ -11,6 +11,7 @@ export const noticeCopy = {
     unavailable: "The notice could not be saved. Check your connection and try again.",
     access: "Your current session cannot perform this action.", conflict: "The notice has changed or has an unfinished attachment. Refresh and check the draft.",
     offline: "Notices are available while connected.",
+    loadError: "Notices could not be loaded. Try again.",
     statuses: { draft: "Draft", scheduled: "Scheduled", published: "Published", withdrawn: "Withdrawn", expired: "Expired" },
   },
   ur: {
@@ -25,6 +26,7 @@ export const noticeCopy = {
     unavailable: "اطلاع محفوظ نہیں ہوئی۔ انٹرنیٹ کنکشن چیک کر کے دوبارہ کوشش کریں۔",
     access: "موجودہ سیشن کو اس کارروائی کی اجازت نہیں۔", conflict: "اطلاع بدل گئی ہے یا فائل مکمل نہیں۔ صفحہ تازہ کر کے مسودہ دیکھیں۔",
     offline: "اطلاعات دیکھنے کے لیے انٹرنیٹ سے منسلک ہوں۔",
+    loadError: "اطلاعات لوڈ نہیں ہو سکیں۔ دوبارہ کوشش کریں۔",
     statuses: { draft: "مسودہ", scheduled: "طے شدہ", published: "شائع شدہ", withdrawn: "واپس لی گئی", expired: "ختم شدہ" },
   },
 } as const;

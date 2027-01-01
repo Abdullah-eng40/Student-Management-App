@@ -156,8 +156,8 @@ export function saveAdmissionChunk(actor: Actor, id: string, index: number, cont
   });
 }
 
-export function finalizeAdmissionUpload(actor:Actor,id:string,requestId:string) {
-  return inScope(actor,async connection=>{
+export async function finalizeAdmissionUpload(actor:Actor,id:string,requestId:string) {
+  const result = await inScope(actor,async connection=>{
     const file=await lockedUpload(connection,actor,id);
     if(file.state==="finalized") return fileInfo(file);
     requireStaging(file,actor);
@@ -167,6 +167,10 @@ export function finalizeAdmissionUpload(actor:Actor,id:string,requestId:string) 
     if(rows.length!==Math.ceil(file.bytes/admissionChunkBytes) || rows.some((row,index)=>row.chunk_index!==index||sha256(row.content)!==row.sha256)) conflict("The upload is incomplete.");
     const content=Buffer.concat(rows.map(row=>row.content));
     if(content.length!==file.bytes||sha256(content)!==file.sha256||!matchesSignature(content,file.mime)) {
+      if (file.notice_id) {
+        await connection.query("update school_admin.admission_files set state='cleaning',expires_at=now() where id=$1",[id]);
+        return null;
+      }
       throw new HttpError(400,"INVALID_REQUEST","The document type, size or checksum is invalid.");
     }
     // Object key is immutable. If the provider committed before a lost ACK or DB rollback,
@@ -180,9 +184,11 @@ export function finalizeAdmissionUpload(actor:Actor,id:string,requestId:string) 
     await connection.query("update school_admin.admission_files set state='finalized',finalized_at=now(),chunk_hashes=$2 where id=$1",[id,rows.map(row=>row.sha256)]);
     await connection.query("delete from school_admin.admission_file_chunks where file_id=$1",[id]);
     await audit(connection,actor,file.notice_id ? "notices.file.finalize" : "admissions.file.finalize",id,requestId,
-      {resourceId:file.notice_id ?? file.application_id,bytes:file.bytes,mime:file.mime});
+      {...(file.notice_id ? {noticeId:file.notice_id} : {applicationId:file.application_id}),bytes:file.bytes,mime:file.mime});
     return fileInfo(file);
   });
+  if (!result) throw new HttpError(400,"INVALID_REQUEST","The document type, size or checksum is invalid.");
+  return result;
 }
 
 function byteRange(raw:string|null,bytes:number) {

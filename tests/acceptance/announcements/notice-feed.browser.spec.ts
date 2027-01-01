@@ -29,6 +29,7 @@ test("FR-COM-001 protects the notice workspace and excludes withdrawn and expire
 
     // Exercise the trusted-device flow before checking the private projection.
     await page.goto("/en/settings/sync");
+    await expect(page.getByLabel("Offline passphrase")).toBeVisible();
     await page.getByLabel("Offline passphrase").fill("synthetic-notice-cache-only");
     await page.getByRole("button", { name: "Enroll this device" }).click();
     await expect(page.getByText("Trusted device", { exact: true })).toBeVisible();

@@ -36,12 +36,16 @@ export async function getActor() {
   return hash ? actorForHash(hash) : null;
 }
 
+export function announcementsEnabled() {
+  return process.env.ANNOUNCEMENTS_ENABLED === "true";
+}
+
 export function requireCapability(actor: Actor, capability: Capability) {
   if (!permits(actor.role, capability)) throw new HttpError(403, "FORBIDDEN", "This role cannot access the requested resource.");
   if (capability === "admissions" && !actor.admissions_enabled) {
     throw new HttpError(404, "NOT_FOUND", "The requested resource was not found.");
   }
-  if (capability === "announcements" && process.env.ANNOUNCEMENTS_ENABLED !== "true") {
+  if (capability === "announcements" && !announcementsEnabled()) {
     throw new HttpError(404, "NOT_FOUND", "The requested resource was not found.");
   }
 }
@@ -50,7 +54,7 @@ export async function requirePageActor(locale: Locale, capability: Capability = 
   const actor = await getActor();
   if (!actor) redirect(`/${locale}/login`);
   if (!permits(actor.role, capability) || (capability === "admissions" && !actor.admissions_enabled)) notFound();
-  if (capability === "announcements" && process.env.ANNOUNCEMENTS_ENABLED !== "true") notFound();
+  if (capability === "announcements" && !announcementsEnabled()) notFound();
   return actor;
 }
 

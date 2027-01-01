@@ -29,8 +29,38 @@ test("FR-COM-001 validates draft scope, resource relationships and future expiry
   expect(await data(await registrar.post(announcements, create))).toEqual(result);
 });
 
+test("FR-COM-001 protects school-wide scope and rechecks revoked and expired sessions", async () => {
+  const owner = await api("owner-admin");
+  const registrar = await api("registrar");
+  const otherCampus = await api("other-campus");
+  const otherSchool = await api("other-school");
+  const cashier = await api("cashier");
+  const expired = await api("expired");
+  const draft = { ...campusDraft("Synthetic school notice"), audience: { type: "school" } };
+  await expectDenied(await registrar.post(announcements, mutation(draft)), 403);
+  await expectDenied(await cashier.get(announcements), 403);
+  await expectDenied(await expired.get(announcements), 401);
+
+  const created = record(await data(await owner.post(announcements, mutation(draft))));
+  const detail = { params: { id: String(created.id) } };
+  await expectDenied(await otherCampus.get(announcements, detail), 404);
+  await data(await owner.post(announcements, mutation({ action: "publish", noticeId: created.id })));
+  expect(await data(await otherCampus.get(announcements, detail))).toMatchObject({ status: "published" });
+  await expectDenied(await otherSchool.get(announcements, detail), 404);
+  await expectDenied(await otherCampus.post(announcements, mutation({ action: "withdraw", noticeId: created.id })), 404);
+  await data(await owner.post(announcements, mutation({ action: "withdraw", noticeId: created.id })));
+  await expectDenied(await otherCampus.get(announcements, detail), 404);
+
+  const revoked = await api("gated");
+  await data(await revoked.get(announcements));
+  expect((await revoked.post("/api/v1/auth/logout")).status()).toBe(204);
+  const replayedSession = await api("gated");
+  await expectDenied(await replayedSession.get(announcements), 401);
+});
+
 test("FR-COM-001 accepts an exact 12 MiB notice attachment and rejects oversize or spoofed files", async () => {
   const registrar = await api("registrar");
+  const approver = await api("approver");
   const otherCampus = await api("other-campus");
   const draft = record(await data(await registrar.post(announcements, mutation(campusDraft("Synthetic attachment boundary")))));
   const uploadSessions = "/api/v1/files/upload-sessions";
@@ -65,6 +95,8 @@ test("FR-COM-001 accepts an exact 12 MiB notice attachment and rejects oversize 
   }
 
   const file = await upload(pdf, metadata.filename);
+  const publish = mutation({ action: "publish", noticeId: draft.id });
+  await expectDenied(await approver.post(announcements, publish), 409);
   const complete = await data(await registrar.post(`${file}/complete`));
   expect(await data(await registrar.post(`${file}/complete`))).toEqual(complete);
   const downloaded = await registrar.get(file);
@@ -79,4 +111,7 @@ test("FR-COM-001 accepts an exact 12 MiB notice attachment and rejects oversize 
   const spoof = await upload(Buffer.from("Synthetic bytes that are not a PDF"), "synthetic-spoof.pdf");
   await expectDenied(await registrar.post(`${spoof}/complete`), 400);
   await expectDenied(await registrar.get(spoof), 404);
+  expect(await data(await approver.post(announcements, publish))).toMatchObject({ status: "published" });
+  expect(await data(await approver.get(uploadSessions, { params: { noticeId: String(draft.id) } })))
+    .toMatchObject([{ filename: metadata.filename, bytes: maxNoticeBytes }]);
 }, 60_000);

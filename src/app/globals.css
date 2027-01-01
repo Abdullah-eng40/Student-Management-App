@@ -109,6 +109,16 @@
   .admissions-certificate[open] .admissions-controls { display: none; }
 }
 .admissions-flow h2, .admissions-certificate h2 { font-weight: 650; }
+.notice-workspace .notice-nav { display: flex; gap: 1.25rem; flex-wrap: wrap; }
+.notice-nav [aria-current="page"] { font-weight: 650; }
+.notice-group, .notice-form, .notice-form fieldset { display: grid; gap: 0.75rem; min-inline-size: 0; }
+.notice-form label { display: grid; gap: 0.25rem; }
+.notice-form button { justify-self: start; }
+.notice-form textarea {
+  width: 100%; min-height: 5.5rem; padding: 0.5rem 0.75rem; resize: vertical;
+  border: 1px solid var(--ui-line); border-radius: 0.5rem; background: var(--ui-surface);
+}
+.notice-description { white-space: pre-wrap; }
 .admissions-controls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
 .admissions-controls label { display: grid; gap: 0.25rem; }
 .admissions-flow :is(input:not([type=checkbox]), select, button), .admissions-certificate button {

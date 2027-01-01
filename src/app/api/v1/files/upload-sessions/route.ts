@@ -7,6 +7,6 @@ export const GET = apiRoute((request,actor) => {
   if (query.has("noticeId")) return listNoticeFiles(actor, readId(query.get("noticeId")));
   requireCapability(actor, "admissions");
   return listAdmissionFiles(actor, readId(query.get("applicationId")));
-}, "session");
+}, "private-files");
 export const POST = apiRoute(async (request,actor,requestId) =>
-  startAdmissionUpload(actor,await readBody(request,createUploadSchema),readIdempotencyKey(request),requestId), "session");
+  startAdmissionUpload(actor,await readBody(request,createUploadSchema),readIdempotencyKey(request),requestId), "private-files");

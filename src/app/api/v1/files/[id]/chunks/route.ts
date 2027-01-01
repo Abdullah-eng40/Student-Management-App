@@ -8,5 +8,5 @@ export async function POST(request: Request, context: {params: Promise<{id:strin
     const index=new URL(req.url).searchParams.get("index");
     if(index===null || !/^[0-5]$/.test(index)) throw new HttpError(400,"INVALID_REQUEST","Invalid chunk index.");
     return saveAdmissionChunk(actor,readId((await context.params).id),Number(index),await readChunk(req));
-  }, "session")(request);
+  }, "private-files")(request);
 }
