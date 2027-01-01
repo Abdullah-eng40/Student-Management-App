@@ -8,6 +8,8 @@ import { noticeCopy } from "@/lib/i18n/announcements";
 import { readLocale, type LocaleProps } from "@/lib/i18n/locale-params";
 import { listNotices, noticeClasses } from "@/lib/server/announcements";
 import { announcementsEnabled, requirePageActor } from "@/lib/server/session";
+import { offlineSyncEnabled,workspaceScope } from "@/lib/server/offline-sync";
+import { OnlineOnly } from "@/components/offline/online-only";
 
 export const dynamic = "force-dynamic";
 const UnreleasedNoticePage = workspacePage("announcements");
@@ -37,8 +39,8 @@ export default async function AnnouncementsPage({ params, searchParams }: Locale
 
   return <div className="admissions-flow notice-workspace">
     <h1>{copy.title}</h1>
-    <ActiveNotices locale={locale} initial={active.items} />
-    <details>
+    <ActiveNotices locale={locale} initial={active.items} offlineScope={offlineSyncEnabled()?workspaceScope(actor):undefined} />
+    <OnlineOnly><details>
       <summary>{copy.newNotice}</summary>
       <NoticeDraft locale={locale} campusId={actor.campus_id} schoolWide={actor.role === "owner"} classes={classes} />
     </details>
@@ -60,6 +62,6 @@ export default async function AnnouncementsPage({ params, searchParams }: Locale
         <h2><Link className="admissions-link" href={`${path}/${notice.id}`}><bdi>{notice.title}</bdi></Link></h2>
         <p>{copy.statuses[notice.status]}{calendar && notice.publishAt && <> · <time dateTime={notice.publishAt}><bdi>{format.format(new Date(notice.publishAt))} UTC</bdi></time></>}</p>
       </li>)}</ul>}
-    {page.nextCursor && <Link className="admissions-link" href={`${path}?${next}`}>{copy.next}</Link>}
+    {page.nextCursor && <Link className="admissions-link" href={`${path}?${next}`}>{copy.next}</Link>}</OnlineOnly>
   </div>;
 }
