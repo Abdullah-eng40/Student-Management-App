@@ -39,7 +39,7 @@ function useCatalogMutation(locale: Locale) {
     try {
       const result = await fetch(path, {
         method, headers: { "Content-Type": "application/json", "Idempotency-Key": last.current.key }, body,
-        cache: "no-store", credentials: "same-origin",
+        cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(12_000),
       });
       if (!result.ok) {
         setState(result.status === 409 ? "conflict" : result.status === 400 ? "invalid" :
