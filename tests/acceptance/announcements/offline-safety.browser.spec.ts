@@ -22,7 +22,7 @@ test("offline storage denial never claims enrollment succeeded",async({browser})
   const page=await context.newPage();
   await page.addInitScript(()=>{Object.defineProperty(IDBFactory.prototype,"open",{value(){throw new DOMException("Denied","SecurityError");}});});
   await page.goto("/en/settings/sync");
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("region",{name:"Offline sync"}).getByRole("alert")).toBeVisible();
   await page.getByLabel("Offline passphrase").fill("synthetic-denied-passphrase");
   await page.getByRole("button",{name:"Enroll this device"}).click();
   await expect(page.getByText("Trusted device",{exact:true})).toHaveCount(0);
