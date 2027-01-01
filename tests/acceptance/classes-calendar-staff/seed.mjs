@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { campuses, coordinator } from "./fixtures.ts";
+import { campuses } from "../admissions-promotion/fixtures.ts";
+const coordinator = "academic-coordinator";
 
 export async function seedCatalog(db, states) {
   const user = randomUUID();
