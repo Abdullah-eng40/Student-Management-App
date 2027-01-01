@@ -58,11 +58,21 @@ async function exclusive<T>(workspace:WorkspaceScope,work:()=>Promise<T>):Promis
 }
 async function api(path:string,body?:object){
   let response:Response;
-  try { response=await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(8_000),
+  const signal=AbortSignal.timeout(8_000);
+  try { response=await fetch(path,{cache:"no-store",signal,
     ...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})}); }
   catch { throw new SyncRequestError(0); }
   if(!response.ok)throw new SyncRequestError(response.status);
-  const parsed=z.object({data:z.unknown()}).parse(await response.json());
+  let payload:unknown;
+  try { payload=await response.json(); }
+  catch(error){
+    // A disconnect or timeout can occur after response headers were received.
+    // Keep the previous authorized projection; malformed JSON/schema still fails closed.
+    if(signal.aborted||error instanceof TypeError||
+       (error instanceof DOMException&&["AbortError","TimeoutError","NetworkError"].includes(error.name)))throw new SyncRequestError(0);
+    throw error;
+  }
+  const parsed=z.object({data:z.unknown()}).parse(payload);
   return parsed.data;
 }
 class SyncRequestError extends Error{
