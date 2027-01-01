@@ -46,7 +46,7 @@ test("registrar creates, updates and archives a class through the management UI"
     const create = page.locator(".catalog-create");
     await create.getByText("Add record", { exact: true }).click();
     await create.getByLabel("Name", { exact: true }).fill("Synthetic Browser Grade");
-    await create.getByLabel("Academic year", { exact: true }).selectOption(years.target.id);
+    await create.getByRole("combobox", { name: "Academic year", exact: true }).selectOption(years.target.id);
     await create.getByRole("button", { name: "Save", exact: true }).click();
     const grade = page.getByRole("listitem").filter({ hasText: "Synthetic Browser Grade" });
     await expect(grade).toBeVisible();
