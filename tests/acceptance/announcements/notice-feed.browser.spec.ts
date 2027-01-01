@@ -34,10 +34,19 @@ test("FR-COM-001 protects the notice workspace and excludes withdrawn and expire
     await page.getByRole("button", { name: "Enroll this device" }).click();
     await expect(page.getByText("Trusted device", { exact: true })).toBeVisible();
     await page.goto("/en/announcements");
+    // The encryption key intentionally never survives a full document reload.
+    await expect(page.getByText("Offline vault locked", {exact:true})).toBeVisible();
+    await page.getByLabel("Offline passphrase").fill("synthetic-notice-cache-only");
+    await page.getByRole("button", {name:"Unlock device"}).click();
+    await expect(page.getByText("Offline copy synced", {exact:true})).toBeVisible();
     await expect(active.getByText(withdrawn, { exact: true })).toBeVisible();
     const response = await context.request.post(announcements, mutation({ action: "withdraw", noticeId: withdrawnId }));
     expect(response.ok()).toBe(true);
     await page.reload();
+    await expect(page.getByText("Offline vault locked", {exact:true})).toBeVisible();
+    await page.getByLabel("Offline passphrase").fill("synthetic-notice-cache-only");
+    await page.getByRole("button", {name:"Unlock device"}).click();
+    await expect(page.getByText("Offline copy synced", {exact:true})).toBeVisible();
     await expect(active.getByText(withdrawn, { exact: true })).toHaveCount(0);
     await expect(active.getByText(expires, { exact: true })).toBeVisible();
     await expect(active.getByText(remains, { exact: true })).toBeVisible();
