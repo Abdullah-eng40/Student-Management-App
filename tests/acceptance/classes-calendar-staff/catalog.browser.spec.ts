@@ -2,7 +2,41 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { origin } from "../admissions-promotion/fixtures";
 import { sessionState } from "../admissions-promotion/session-state";
-import { classDate, classNames } from "./fixtures";
+import { classDate, classNames, classes } from "./fixtures";
+
+test("staff workspace keeps historical and active allocations distinguishable", async ({ browser }) => {
+  const editor = await browser.newContext({ storageState: sessionState("registrar") });
+  const viewer = await browser.newContext({ storageState: sessionState("academic-coordinator"), viewport: { width: 320, height: 760 } });
+  try {
+    for (const person of [
+      { name: classNames.historical, startsOn: "2026-09-01", endsOn: "2026-10-01" },
+      { name: classNames.current, startsOn: "2026-11-01", endsOn: undefined },
+    ]) {
+      const headers = () => ({ Origin: origin, "Idempotency-Key": randomUUID() });
+      const created = await editor.request.post(origin + "/api/v1/staff", {
+        headers: headers(), data: { name: person.name, employeeNo: randomUUID() },
+      });
+      expect(created.status()).toBe(201);
+      const payload: { data: { id: string } } = await created.json();
+      const assigned = await editor.request.post(origin + "/api/v1/assignments", {
+        headers: headers(), data: { classId: classes.promoted.id, staffId: payload.data.id,
+          startsOn: person.startsOn, endsOn: person.endsOn },
+      });
+      expect(assigned.status()).toBe(201);
+    }
+    const page = await viewer.newPage();
+    await page.goto(origin + "/en/staff?view=assignments&date=" + classDate);
+    await expect(page.getByRole("heading", { name: "Staff", exact: true })).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: classNames.historical })).toContainText("Historical");
+    await expect(page.getByRole("listitem").filter({ hasText: classNames.current })).toContainText("Active");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.goto(origin + "/en/classes?record=" + classes.promoted.id + "&date=" + classDate);
+    await expect(page.getByText("Active assignments: 1")).toBeVisible();
+  } finally {
+    await editor.close();
+    await viewer.close();
+  }
+});
 
 test("authorized school holiday is visible on mobile and scoped to the active campus", async ({ browser }) => {
   const registrar = await browser.newContext({ storageState: sessionState("registrar"), viewport: { width: 360, height: 760 } });
