@@ -24,9 +24,9 @@ export function useVault(scope:WorkspaceScope){
     window.addEventListener("focus",sync);
     document.addEventListener("visibilitychange",sync);
     const timer=window.setInterval(sync,30_000);
-    void refresh(true);
+    const initial=window.setTimeout(sync,0);
     return()=>{
-      active=false;unsubscribe();window.clearInterval(timer);
+      active=false;unsubscribe();window.clearInterval(timer);window.clearTimeout(initial);
       window.removeEventListener("online",sync);window.removeEventListener("offline",handle);
       window.removeEventListener("focus",sync);document.removeEventListener("visibilitychange",sync);
     };
