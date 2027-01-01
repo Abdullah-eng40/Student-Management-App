@@ -1,0 +1,18 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path = extensions, public, pg_catalog;
+select plan(10);
+select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid='school_admin.announcements'::regclass), 'notices enforce force RLS');
+select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid='school_admin.notice_publication_events'::regclass), 'publication events enforce force RLS');
+select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid='school_admin.notice_lifecycle_log'::regclass), 'retained logs enforce force RLS');
+select ok(not has_table_privilege('anon','school_admin.announcements','SELECT') and not has_table_privilege('authenticated','school_admin.announcements','SELECT'), 'Data API cannot read notices');
+select ok(not has_table_privilege('anon','school_admin.notice_publication_events','SELECT') and not has_table_privilege('authenticated','school_admin.notice_publication_events','SELECT'), 'Data API cannot read recipient events');
+select ok(not has_table_privilege('school_admin_runtime','school_admin.notice_publication_events','INSERT') and not has_table_privilege('school_admin_runtime','school_admin.notice_lifecycle_log','INSERT'), 'runtime cannot forge publication events or logs');
+select ok(not has_table_privilege('school_admin_runtime','school_admin.notice_publication_events','DELETE') and not has_table_privilege('school_admin_runtime','school_admin.notice_lifecycle_log','DELETE'), 'runtime cannot directly erase publication history');
+select ok(not has_function_privilege('anon','school_admin.process_due_announcements(integer)','EXECUTE') and not has_function_privilege('authenticated','school_admin.process_due_announcements(integer)','EXECUTE'), 'Data API cannot invoke announcement worker');
+set local role school_admin_runtime;
+select is((select count(*) from school_admin.announcements),0::bigint,'unscoped runtime cannot view notices');
+select is((select count(*) from school_admin.notice_publication_events),0::bigint,'unscoped runtime cannot view recipient events');
+reset role;
+select * from finish();
+rollback;
