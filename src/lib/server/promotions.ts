@@ -1,11 +1,12 @@
 import "server-only";
 import { z } from "zod";
-import { audit, withReceipt } from "./admissions-data";
+import { audit, schoolLocalDate, withReceipt } from "./admissions-data";
 import { conflict, missingRecord } from "./admissions-api";
 import { inScope, type Actor } from "./database";
 import { requireApproval } from "./session";
 import type { PoolClient } from "pg";
 
+const maxCohort = 2_000;
 const mapping = z.object({ fromClassId: z.uuid(), toClassId: z.uuid() });
 const exception = z.discriminatedUnion("disposition", [
   z.object({ enrollmentId: z.uuid(), disposition: z.literal("repeat"), targetClassId: z.uuid() }),
@@ -14,8 +15,8 @@ const exception = z.discriminatedUnion("disposition", [
 
 export const promotionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("preview"), sourceYearId: z.uuid(), targetYearId: z.uuid(),
-    mappings: z.array(mapping).max(250), exceptions: z.array(exception).max(1_000) }),
-  z.object({ action: z.literal("approve"), previewId: z.uuid(), enrollmentIds: z.array(z.uuid()).min(1).max(1_000) }),
+    mappings: z.array(mapping).max(500), exceptions: z.array(exception).max(maxCohort) }),
+  z.object({ action: z.literal("approve"), previewId: z.uuid(), enrollmentIds: z.array(z.uuid()).min(1).max(maxCohort) }),
 ]);
 
 export type PromotionCommand = z.infer<typeof promotionSchema>;
@@ -23,7 +24,7 @@ type Preview = Extract<PromotionCommand, { action: "preview" }>;
 type Approval = Extract<PromotionCommand, { action: "approve" }>;
 type Year = { id: string; name: string; start: string; end: string };
 type Class = { id: string; yearId: string; name: string };
-type Source = { enrollmentId: string; studentId: string; name: string; sourceClassId: string; yearId: string };
+export type Source = { enrollmentId: string; studentId: string; name: string; sourceClassId: string; yearId: string };
 export type PromotionRow = Source & { disposition: "promote" | "repeat" | "hold" | "graduate" | "unmapped"; targetClassId?: string };
 
 function getYears(connection: PoolClient) {
@@ -37,12 +38,12 @@ function getClasses(connection: PoolClient) {
   return connection.query<Class>('select id, year_id as "yearId", name from school_admin.classes order by name, id');
 }
 
-function getSources(connection: PoolClient, yearId: string | null) {
+function getSources(connection: PoolClient, yearId: string) {
   return connection.query<Source>(
     `select e.id as "enrollmentId", e.student_id as "studentId", s.name, e.class_id as "sourceClassId", e.year_id as "yearId"
      from school_admin.enrollments e join school_admin.students s on s.id = e.student_id
-     where e.effective_to is null and s.status = 'active' and ($1::uuid is null or e.year_id = $1)
-     order by s.name, e.id limit 1001`, [yearId],
+     where e.effective_to is null and s.status = 'active' and e.year_id = $1
+     order by s.name, e.id limit $2`, [yearId, maxCohort + 1],
   );
 }
 
@@ -50,9 +51,17 @@ export function promotionOptions(actor: Actor) {
   return inScope(actor, async (connection) => {
     const { rows: years } = await getYears(connection);
     const { rows: classes } = await getClasses(connection);
-    const { rows: sources } = await getSources(connection, null);
-    if (sources.length > 1_000) conflict("The cohort exceeds the maximum supported preview size.");
-    return { years, classes, sources };
+    return { years, classes };
+  });
+}
+
+export function promotionSources(actor: Actor, yearId: string) {
+  return inScope(actor, async (connection) => {
+    const { rows: years } = await getYears(connection);
+    if (!years.some(year => year.id === yearId)) missingRecord();
+    const { rows: sources } = await getSources(connection, yearId);
+    if (sources.length > maxCohort) conflict("The cohort exceeds the maximum supported preview size.");
+    return sources;
   });
 }
 
@@ -78,7 +87,7 @@ export function previewPromotion(actor: Actor, input: Preview, requestId: string
     }
 
     const { rows: candidates } = await getSources(connection, source.id);
-    if (candidates.length > 1_000) conflict("The cohort exceeds the maximum supported preview size.");
+    if (candidates.length > maxCohort) conflict("The cohort exceeds the maximum supported preview size.");
     const candidateIds = new Set(candidates.map((item) => item.enrollmentId));
     for (const item of input.exceptions) {
       if (!candidateIds.has(item.enrollmentId)) conflict("An exception is outside the selected cohort.");
@@ -100,7 +109,8 @@ export function previewPromotion(actor: Actor, input: Preview, requestId: string
       [actor.school_id, actor.campus_id, source.id, target.id, JSON.stringify(rows)],
     );
     await audit(connection, actor, "promotion.preview", preview.id, requestId, { count: rows.length });
-    return { previewId: preview.id, rows };
+    const today = await schoolLocalDate(connection, actor);
+    return { previewId: preview.id, rows, approvableOn: target.start, canApplyNow: today >= target.start };
   });
 }
 
@@ -125,6 +135,9 @@ export function approvePromotion(actor: Actor, input: Approval, key: string, req
       const target = years.find((year) => year.id === job.target_year_id);
       const source = years.find((year) => year.id === job.source_year_id);
       if (!target || !source || source.end >= target.start) conflict("The selected academic years have changed. Preview again.");
+      if (await schoolLocalDate(connection, actor) < target.start) {
+        conflict("Rollover can only be approved on or after the target academic year starts.");
+      }
 
       const candidateIds = selected.map((row) => row.enrollmentId);
       const { rows: candidates } = await connection.query<{ id: string; student_id: string; class_id: string }>(

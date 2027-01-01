@@ -23,7 +23,10 @@ test("school fields apply to its intake and owners can only be reassigned within
     const settings = record(await data(await registrar.get(endpoint, { params: { view: "settings" } })));
     expect(settings.owners).toEqual(expect.arrayContaining([expect.objectContaining({ label: "Test Registrar" })]));
     const otherSettings = record(await data(await otherCampus.get(endpoint, { params: { view: "settings" } })));
-    expect(otherSettings.owners).toEqual([expect.objectContaining({ label: "Test Other Campus" })]);
+    expect(otherSettings.owners).toEqual([
+      expect.objectContaining({ label: "Test Other Campus" }),
+      expect.objectContaining({ label: "Test Scope Owner" }),
+    ]);
     const owners = Array.isArray(settings.owners) ? settings.owners.map(record) : [];
     const outside = Array.isArray(otherSettings.owners) ? record(otherSettings.owners[0]).id : null;
     const nextOwner = owners.find((owner) => owner.label === "Test Approver")?.id;

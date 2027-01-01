@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { audit, withReceipt } from "./admissions-data";
+import { audit, schoolLocalDate, withReceipt } from "./admissions-data";
 import { conflict, missingRecord } from "./admissions-api";
 import { inScope, type Actor } from "./database";
 import { requireApproval } from "./session";
@@ -19,12 +19,13 @@ export function withdrawStudent(actor: Actor, studentId: string, input: z.infer<
     );
     if (!student) missingRecord();
     if (student.status !== "active") conflict("Only an active student can be withdrawn.");
+    const today = await schoolLocalDate(connection, actor);
     const { rows: enrollments } = await connection.query<{ id: string; class_name: string; started: boolean; effective_now: boolean }>(
       `select e.id, c.name as class_name, $2::date >= e.effective_from as started,
-        $2::date <= (now() at time zone $3)::date as effective_now
+        $2::date <= $3::date as effective_now
        from school_admin.enrollments e join school_admin.classes c on c.id = e.class_id
        where e.student_id = $1 and e.effective_to is null for update of e`,
-      [studentId, input.effectiveDate, process.env.DEFAULT_SCHOOL_TIMEZONE || "Asia/Karachi"],
+      [studentId, input.effectiveDate, today],
     );
     if (enrollments.length !== 1) conflict("Review the student's open enrollments before withdrawing.");
     const [enrollment] = enrollments;

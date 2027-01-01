@@ -2,12 +2,13 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { HttpError, type Actor } from "./database";
-import { getActor } from "./session";
+import { configuredAppOrigin, getActor, requireCapability } from "./session";
+import type { Capability } from "@/lib/tenancy-permissions";
 
 const headers = { "Cache-Control": "private, no-store" };
 
 export function checkOrigin(request: Request) {
-  const configured = process.env.APP_ORIGIN ?? "http://localhost:3000";
+  const configured = configuredAppOrigin();
   if (request.headers.get("origin") !== configured) {
     throw new HttpError(403, "FORBIDDEN", "Request origin is not permitted.");
   }
@@ -37,20 +38,25 @@ export function readId(value: string | null) {
   return parsed.data;
 }
 
-export function apiRoute<T>(work: (request: Request, actor: Actor, requestId: string) => Promise<T>) {
+export function apiRoute<T>(
+  work: (request: Request, actor: Actor, requestId: string) => Promise<T>,
+  capability: Capability = "admissions",
+) {
   return async (request: Request) => {
     const requestId = randomUUID();
     try {
       const actor = await getActor();
       if (!actor) throw new HttpError(401, "UNAUTHENTICATED", "Sign in to continue.");
-      if (request.method === "POST") checkOrigin(request);
+      if (request.method !== "GET" && request.method !== "HEAD") checkOrigin(request);
+      requireCapability(actor, capability);
       const data = await work(request, actor, requestId);
+      if (data instanceof Response) return data;
       return Response.json({ data, meta: { requestId } }, { headers });
     } catch (error) {
       if (error instanceof HttpError) {
         return Response.json({ error: { code: error.code, message: error.message }, requestId }, { status: error.status, headers });
       }
-      console.error("Admissions request failed.", { requestId });
+      console.error("Management request failed.", { requestId });
       return Response.json(
         { error: { code: "UNAVAILABLE", message: "The request could not be completed." }, requestId },
         { status: 503, headers },

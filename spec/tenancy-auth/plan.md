@@ -22,6 +22,18 @@ Write the relevant cases before the matching feature slice. Use Vitest for deter
 
 Use same-origin API and central server-side checks for protected operations. Add validation, audit and accessible loading, empty, error and forbidden states to the applicable paths.
 
+### Foundation implementation
+
+- A forward migration extends the existing `school_admin` schools, campuses, memberships and hashed sessions. The database operator alone can invoke `school_admin.provision_school` with a verified Auth user ID to create the first owner and default campus. The runtime role inherits the existing `school_admin_runtime` grants. No public setup endpoint assigns an owner.
+- Session context comes from the validated cookie and current database membership. `GET /api/v1/auth/session` returns available scopes. `POST` selects an authorized school and campus and rotates the session. Logout revokes the existing token, and an audited membership role or status change revokes affected sessions. The owner can provision a pending membership for an existing Auth identity in the active campus.
+- The browser uses scoped Settings and Campus roles screens. A school owner can edit basic school settings and manage campus records. The authorization layer grants only the current role's implemented capabilities.
+- Admissions is gated per school in the existing schools table and defaults closed. Only the database operator controls release entitlements. Only disposable synthetic tenants enable it during the acceptance suite. The Phase 5 release remains gated by the PRD dependencies.
+- Server-side Auth reads `SUPABASE_URL` and `SUPABASE_AUTH_KEY`. `DATABASE_URL_RUNTIME` must be provisioned independently for the restricted PostgreSQL login. The only provider contacted by the local test runner is a synthetic loopback Auth fixture.
+
+### Run local verification
+
+`npm.cmd run test:admissions` runs tenancy and admissions together on Windows with Node.js 22 and Chromium installed. The runner also executes the native PostgreSQL grant, provisioning and RLS checks. The separate pgTAP suite runs via `supabase test db` in an initialized local Supabase stack.
+
 ## 3. Verify the release gate
 
 Rerun the test suite for this slice, including denial cases and any required staging or device checks. Verify the [offline policy](spec.md#offline-policy) and record results against the [PRD](../../School%20Management%20System%20-%20Management%20Admin%20PRD.md) release gate before enabling access.

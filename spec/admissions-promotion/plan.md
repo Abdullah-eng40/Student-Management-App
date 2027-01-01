@@ -72,3 +72,17 @@ Use same-origin API and central server-side checks for protected operations. Add
 ## 3. Verify the release gate
 
 Rerun the test suite for this slice, including denial cases and any required staging or device checks. Verify the [offline policy](spec.md#offline-policy) and record results against the [PRD](../../School%20Management%20System%20-%20Management%20Admin%20PRD.md) release gate before enabling access.
+
+
+### Admissions attachment slice (1 January 2027)
+
+Use the central server-only Supabase Storage boundary and the existing authorized application scope. POST /api/v1/files/upload-sessions creates a durable idempotent staging record. POST /api/v1/files/:id/chunks?index=N accepts bounded binary data with X-Content-SHA256. POST /api/v1/files/:id/complete validates full size/checksum/signature, writes an immutable private object and commits the authorized reference and audit in PostgreSQL. GET /api/v1/files/upload-sessions?applicationId=... lists finalized records; authorized GET/HEAD/Range /api/v1/files/:id downloads with private no-store, X-Document-Bytes (verified size for dynamic HEAD), and safe attachment disposition. Staging is one hour, bounded at 100 active/finalized documents per application; expired staging is cleaned through the secret-authenticated internal job with durable claims/leases. PDF/image previews and other module policies remain the wider private-files feature; no new result/notice routes. Deployment must separately verify real Storage policies, ingress and scheduled cleanup.
+
+The isolated runner overrides all Storage/Auth/DB/job credentials with loopback values. Reproduce missing-route failure before code, then verify the four exact-size fixtures from demo-documents.ts through the protected UI and download SHA-256, denied scope, retries, rollback/orphan cleanup, and full existing Admissions regression. Actual provider, deployed HTTPS and physical-paper tests remain separate release evidence.
+
+### Review regression contract (31 December 2026)
+
+- `GET /api/v1/admissions` keeps its array response and accepts an optional scoped UUID `after` cursor. Results are ordered by name then ID, at most 100 per page; the UI preserves search/status filters and exposes the next cursor/first page.
+- `GET /api/v1/promotions?sourceYearId=<uuid>` exposes only that authorized campus/year's active cohort; the preview is bounded to 2,000 rows and 500 class mappings. Review/exception and selection controls display 50 rows at a time while preserving explicit choices. Preview returns `approvableOn` and `canApplyNow`. The approval transaction checks the school's local date again and rejects premature or stale approvals before any enrollment/status change.
+- The Home entry is shown only for an enabled admissions tenant and authorized role. Nested admissions/student routes keep Home active; locale and inclusive accessibility remain intact. Use existing shared scope/auth and design tokens; do not implement the app-shell theme feature or separate file/transfer features here.
+- Tests: use the isolated `review-seed.mjs` scenarios for 2,000 students, 101 matching applications, early and post-boundary approval/withdrawal, stale replay and distinct conversion operation IDs. Browser checks exercise English and Urdu RTL, 320/360/390/1280 widths, paging and explicit approval disablement. Existing scoped withdrawal rollback and certificates remain covered.

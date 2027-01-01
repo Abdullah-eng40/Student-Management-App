@@ -1,5 +1,5 @@
 import { readLocale, type LocaleProps } from "@/lib/i18n/locale-params";
-import { signInConfigured } from "@/lib/server/supabase-auth";
+import { signInConfigured } from "@/lib/supabase/server";
 
 export default async function LoginPage({ params, searchParams }: LocaleProps & {
   searchParams: Promise<{ failed?: string; unavailable?: string }>;

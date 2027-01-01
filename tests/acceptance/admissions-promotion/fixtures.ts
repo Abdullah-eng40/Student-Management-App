@@ -1,4 +1,9 @@
 export const origin = "http://127.0.0.1:3100";
+export const syntheticLogin = {
+  id: "80000000-0000-4000-8000-000000000002",
+  email: "registrar@example.test",
+  password: "only-for-the-loopback-fixture",
+} as const;
 
 const schoolA = "60000000-0000-4000-8000-000000000001";
 const schoolB = "60000000-0000-4000-8000-000000000002";
@@ -8,6 +13,10 @@ export const campuses = {
   a2: { schoolId: schoolA, campusId: "70000000-0000-4000-8000-000000000002" },
   b1: { schoolId: schoolB, campusId: "70000000-0000-4000-8000-000000000003" },
 };
+export const foreignStudents = {
+  otherCampus: "40000000-0000-4000-8000-000000000010",
+  otherSchool: "40000000-0000-4000-8000-000000000011",
+} as const;
 
 export const testActors = {
   approver: { scope: campuses.a1, canApprove: true },
@@ -16,7 +25,7 @@ export const testActors = {
   "other-school": { scope: campuses.b1, canApprove: true },
 } as const;
 
-export type TestActor = keyof typeof testActors;
+export type TestActor = keyof typeof testActors | "owner" | "owner-admin" | "cashier" | "cashier-revocation" | "gated" | "expired";
 
 export const applications = {
   accepted: { id: "10000000-0000-4000-8000-000000000001", admissionNo: "TEST-AD-001", status: "accepted", scope: campuses.a1 },

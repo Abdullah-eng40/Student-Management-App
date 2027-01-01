@@ -4,11 +4,13 @@ import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import type { Locale } from "@/lib/i18n/routing";
+import { admissionsCopy, admissionError } from "@/lib/i18n/admissions";
 import { postAdmission } from "./request";
 
 const outcomeSchema = z.object({ studentId: z.uuid() });
 
 export function ConvertApplication({ applicationId, locale }: { applicationId: string; locale: Locale }) {
+  const copy = admissionsCopy(locale);
   const router = useRouter();
   const operation = useRef<{ admissionNo: string; key: string } | null>(null);
   const [pending, setPending] = useState(false);
@@ -25,7 +27,7 @@ export function ConvertApplication({ applicationId, locale }: { applicationId: s
         { action: "convert", applicationId, admissionNo }, operation.current.key));
       router.push(`/${locale}/students/${result.studentId}`);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "The application could not be converted.");
+      setError(admissionError(locale, failure, copy.convertFailure));
     } finally {
       setPending(false);
     }
@@ -33,8 +35,8 @@ export function ConvertApplication({ applicationId, locale }: { applicationId: s
 
   return (
     <form onSubmit={submit} className="admissions-controls">
-      <label>Admission number <input name="admissionNo" required maxLength={64} /></label>
-      <button className="admissions-button" type="submit" disabled={pending}>{pending ? "Converting…" : "Convert application"}</button>
+      <label>{copy.admissionNo} <input dir="ltr" name="admissionNo" required maxLength={64} /></label>
+      <button className="admissions-button" type="submit" disabled={pending}>{pending ? copy.converting : copy.convert}</button>
       {error && <p role="alert">{error}</p>}
     </form>
   );

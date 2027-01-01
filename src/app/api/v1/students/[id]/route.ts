@@ -6,7 +6,7 @@ export function GET(request: Request, context: { params: Promise<{ id: string }>
   return apiRoute(async (_request, actor) => {
     const { id } = await context.params;
     return await readStudent(actor, readId(id)) ?? missingRecord();
-  })(request);
+  }, "roster:view")(request);
 }
 
 export function POST(request: Request, context: { params: Promise<{ id: string }> }) {
