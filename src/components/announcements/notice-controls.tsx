@@ -113,13 +113,13 @@ export function NoticeApproval({ locale, notice }: { locale: Locale; notice: Not
     event.preventDefault();
     const publishAt = timestamp(new FormData(event.currentTarget).get("publishAt"));
     if (!publishAt) { mutation.setError(copy.invalid); return; }
-    void mutation.submit({ action: "publish", noticeId: notice.id, publishAt });
+    void mutation.submit({ action: "publish", noticeId: notice.id, version: notice.version, publishAt });
   }
 
   return <div className="notice-form">
     {notice.status === "draft" && <>
       <button className="admissions-button" type="button" disabled={mutation.busy}
-        onClick={() => void mutation.submit({ action: "publish", noticeId: notice.id })}>{copy.publish}</button>
+        onClick={() => void mutation.submit({ action: "publish", noticeId: notice.id, version: notice.version })}>{copy.publish}</button>
       <form className="admissions-controls" onSubmit={schedule}>
         <label>{copy.scheduledFor}<input name="publishAt" type="datetime-local" dir="ltr" required /></label>
         <button type="submit" disabled={mutation.busy}>{copy.schedule}</button>

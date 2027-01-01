@@ -44,7 +44,7 @@ test("FR-COM-001 protects school-wide scope and rechecks revoked and expired ses
   const created = record(await data(await owner.post(announcements, mutation(draft))));
   const detail = { params: { id: String(created.id) } };
   await expectDenied(await otherCampus.get(announcements, detail), 404);
-  await data(await owner.post(announcements, mutation({ action: "publish", noticeId: created.id })));
+  await data(await owner.post(announcements, mutation({ action: "publish", noticeId: created.id, version: created.version })));
   expect(await data(await otherCampus.get(announcements, detail))).toMatchObject({ status: "published" });
   await expectDenied(await otherSchool.get(announcements, detail), 404);
   await expectDenied(await otherCampus.post(announcements, mutation({ action: "withdraw", noticeId: created.id })), 404);
@@ -95,7 +95,7 @@ test("FR-COM-001 accepts an exact 12 MiB notice attachment and rejects oversize 
   }
 
   const file = await upload(pdf, metadata.filename);
-  const publish = mutation({ action: "publish", noticeId: draft.id });
+  const publish = mutation({ action: "publish", noticeId: draft.id, version: draft.version });
   await expectDenied(await approver.post(announcements, publish), 409);
   const complete = await data(await registrar.post(`${file}/complete`));
   expect(await data(await registrar.post(`${file}/complete`))).toEqual(complete);
@@ -111,7 +111,9 @@ test("FR-COM-001 accepts an exact 12 MiB notice attachment and rejects oversize 
   const spoof = await upload(Buffer.from("Synthetic bytes that are not a PDF"), "synthetic-spoof.pdf");
   await expectDenied(await registrar.post(`${spoof}/complete`), 400);
   await expectDenied(await registrar.get(spoof), 404);
-  expect(await data(await approver.post(announcements, publish))).toMatchObject({ status: "published" });
+  const reviewed = record(await data(await approver.get(announcements, { params: { id: String(draft.id) } })));
+  await expectDenied(await approver.post(announcements, publish), 409);
+  expect(await data(await approver.post(announcements, mutation({ action: "publish", noticeId: draft.id, version: reviewed.version })))).toMatchObject({ status: "published" });
   expect(await data(await approver.get(uploadSessions, { params: { noticeId: String(draft.id) } })))
     .toMatchObject([{ filename: metadata.filename, bytes: maxNoticeBytes }]);
 }, 60_000);

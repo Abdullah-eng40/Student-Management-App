@@ -14,8 +14,8 @@ test("FR-COM-001 protects the notice workspace and excludes withdrawn and expire
     async function publish(title: string, minutes: number) {
       const draft = await context.request.post(announcements, mutation(campusDraft(title, new Date(Date.now() + minutes * oneMinute).toISOString())));
       expect(draft.ok()).toBe(true);
-      const { data: { id } } = await draft.json();
-      const response = await context.request.post(announcements, mutation({ action: "publish", noticeId: id }));
+      const { data: { id, version } } = await draft.json();
+      const response = await context.request.post(announcements, mutation({ action: "publish", noticeId: id, version }));
       expect(response.ok()).toBe(true);
       return id;
     }

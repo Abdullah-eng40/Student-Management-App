@@ -15,7 +15,7 @@ test("FR-COM-001 publishes and expires scheduled notices without an open browser
   const expiresAt = new Date(baseTime + 16_000).toISOString();
   const draft = record(await data(await approver.post(announcements, mutation(campusDraft("Synthetic scheduled notice", expiresAt)))));
   const id = String(draft.id);
-  expect(await data(await approver.post(announcements, mutation({ action: "publish", noticeId: id, publishAt }))))
+  expect(await data(await approver.post(announcements, mutation({ action: "publish", noticeId: id, version: draft.version, publishAt }))))
     .toMatchObject({ id, status: "scheduled" });
 
   const detail = async () => data(await approver.get(announcements, { params: { id } }));

@@ -6,7 +6,7 @@ import { NoticeApproval, NoticeDraft } from "@/components/announcements/notice-c
 import { noticeCopy } from "@/lib/i18n/announcements";
 import { readLocale } from "@/lib/i18n/locale-params";
 import { listNoticeFiles } from "@/lib/server/admission-files";
-import { noticeClasses, noticeRetentionDays, readNotice } from "@/lib/server/announcements";
+import { noticeClassName, noticeClasses, noticeRetentionDays, readNotice } from "@/lib/server/announcements";
 import { HttpError } from "@/lib/server/database";
 import { requirePageActor } from "@/lib/server/session";
 import { privateAdmissionStorageConfigured } from "@/lib/supabase/server";
@@ -23,7 +23,7 @@ export default async function NoticePage({ params }: { params: Promise<{ locale:
   const ownCampus = notice.campusId === actor.campus_id;
   const canChange = ownCampus && (notice.audience !== "school" || actor.role === "owner");
   const draft = canChange && notice.status === "draft";
-  const [files, classes] = await Promise.all([listNoticeFiles(actor, id), draft ? noticeClasses(actor) : []]);
+  const [files, classes, className] = await Promise.all([listNoticeFiles(actor, id), draft ? noticeClasses(actor) : [], notice.classId ? noticeClassName(actor, notice.classId) : null]);
   const copy = noticeCopy[locale];
   const format = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
   return <div className="admissions-flow notice-workspace">
@@ -31,7 +31,7 @@ export default async function NoticePage({ params }: { params: Promise<{ locale:
     <h1><bdi>{notice.title}</bdi></h1>
     <section className="notice-group" aria-labelledby="notice-preview">
       <h2 id="notice-preview">{copy.review}</h2>
-      <p>{copy.statuses[notice.status]} · {copy[notice.audience]}</p>
+      <p>{copy.statuses[notice.status]} · {copy[notice.audience]}{className && <>: <bdi>{className}</bdi></>}</p>
       <p className="notice-description" dir="auto">{notice.description}</p>
       <p>{copy.expiresOn} <time dateTime={notice.expiresAt}><bdi>{format.format(new Date(notice.expiresAt))} UTC</bdi></time></p>
       {notice.publishAt && <p>{copy.publishOn} <time dateTime={notice.publishAt}><bdi>{format.format(new Date(notice.publishAt))} UTC</bdi></time></p>}

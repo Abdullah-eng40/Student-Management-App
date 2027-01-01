@@ -15,6 +15,8 @@ For school notices, derive the school from the authenticated context. A campus a
 - **FR-COM-001**. Create and search notices with title, description, scoped audience, optional 12 MiB approved file, valid expiry and draft/scheduled/published/withdrawn/expired lifecycle. Keep expired items out of feeds and clean up through scheduled jobs.
 - **FR-COM-004**. Add management notice board/calendar, recipient-scoped publication events, office leave-review link and authorized contact records. Export minimal retained logs.
 
+Publication approval must reference the exact reviewed draft version, including the finalized attachment. Changing the title, description, expiry, audience or finalized attachment invalidates an older approval; a repeated identical committed approval returns its original outcome. The review displays the resolved class label where applicable.
+
 The management listing may show authorized drafts and history. The active feed shows only notices published for the current audience with a publication time at or before the current time and an expiry strictly after it. A withdrawal removes a notice from the active feed immediately. The background worker processes due publications and expired notices even when the app is closed.
 
 Notice attachments follow the shared private file service. Approve PDF, JPEG, PNG, GIF, WebP, DOC and DOCX up to and including 12,582,912 bytes. An upload must finish validation before the attachment is available for publication or download.

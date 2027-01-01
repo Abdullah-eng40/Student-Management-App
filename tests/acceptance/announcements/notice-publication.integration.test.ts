@@ -13,7 +13,7 @@ test("FR-COM-004 scopes publication events and keeps private contact data out of
   ]);
   const draft = record(await data(await registrar.post(announcements, mutation(campusDraft("Synthetic publication scope")))));
   const id = String(draft.id);
-  const publish = mutation({ action: "publish", noticeId: id });
+  const publish = mutation({ action: "publish", noticeId: id, version: draft.version });
 
   await expectDenied(await registrar.post(announcements, publish), 403);
   await expectDenied(await otherCampus.post(announcements, publish), 404);

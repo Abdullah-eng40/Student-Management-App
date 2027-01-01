@@ -183,6 +183,8 @@ export async function finalizeAdmissionUpload(actor:Actor,id:string,requestId:st
     }
     await connection.query("update school_admin.admission_files set state='finalized',finalized_at=now(),chunk_hashes=$2 where id=$1",[id,rows.map(row=>row.sha256)]);
     await connection.query("delete from school_admin.admission_file_chunks where file_id=$1",[id]);
+    // A finalized replacement changes the reviewed notice content just as an edit does.
+    if (file.notice_id) await connection.query("update school_admin.announcements set version=version+1 where id=$1",[file.notice_id]);
     await audit(connection,actor,file.notice_id ? "notices.file.finalize" : "admissions.file.finalize",id,requestId,
       {...(file.notice_id ? {noticeId:file.notice_id} : {applicationId:file.application_id}),bytes:file.bytes,mime:file.mime});
     return fileInfo(file);

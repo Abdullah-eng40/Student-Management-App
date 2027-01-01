@@ -27,6 +27,6 @@ export function validateNoticeDraft(input: unknown, now: Date) {
 export const noticeCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("create"), ...draftFields }),
   z.strictObject({ action: z.literal("edit"), noticeId: z.uuid(), version: z.number().int().positive(), ...draftFields }),
-  z.strictObject({ action: z.literal("publish"), noticeId: z.uuid(), publishAt: z.iso.datetime({ offset: true }).optional() }),
+  z.strictObject({ action: z.literal("publish"), noticeId: z.uuid(), version: z.number().int().positive(), publishAt: z.iso.datetime({ offset: true }).optional() }),
   z.strictObject({ action: z.literal("withdraw"), noticeId: z.uuid() }),
 ]);

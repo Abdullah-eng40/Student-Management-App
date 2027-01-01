@@ -61,6 +61,7 @@ export function readNotice(actor: Actor, id: string) {
 
 export function listNotices(actor: Actor, filter: { active?: boolean; calendar?: boolean; search?: string; status?: NoticeStatus; after?: string }) {
   return inScope(actor, async connection => {
+    if (filter.after) await findNotice(connection, filter.after);
     const { rows } = await connection.query<Notice>(
       `select ${columns} from school_admin.announcements
        where ($1::boolean=false or (${activeNotice}))
@@ -82,6 +83,13 @@ export function noticeClasses(actor: Actor) {
       "select id,name from school_admin.classes order by name,id limit 100",
     );
     return rows;
+  });
+}
+
+export function noticeClassName(actor: Actor, id: string) {
+  return inScope(actor, async connection => {
+    const { rows: [record] } = await connection.query<{name:string}>("select name from school_admin.classes where id=$1",[id]);
+    return record?.name ?? missingRecord();
   });
 }
 
@@ -119,6 +127,7 @@ export function writeNotice(actor: Actor, command: NoticeCommand, operationId: s
         const notice = current ?? missingRecord();
         if (command.action === "publish") {
           if (notice.status !== "draft") conflict("Only a draft can be published.");
+          if (notice.version !== command.version) conflict("The reviewed notice has changed. Refresh and review it before publication.");
           const uploading = await connection.query(`select id from school_admin.admission_files
             where notice_id=$1 and state='staging' and expires_at>now() limit 1`, [notice.id]);
           if (uploading.rowCount) conflict("Finish uploading the notice attachment before publishing.");
