@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { origin } from "../admissions-promotion/fixtures";
 import { sessionState } from "../admissions-promotion/session-state";
-import { classDate, classNames, classes } from "./fixtures";
+import { classDate, classNames, classes, years } from "./fixtures";
 
 test("staff workspace keeps historical and active allocations distinguishable", async ({ browser }) => {
   const editor = await browser.newContext({ storageState: sessionState("registrar") });
@@ -36,6 +36,31 @@ test("staff workspace keeps historical and active allocations distinguishable", 
     await editor.close();
     await viewer.close();
   }
+});
+
+test("registrar creates, updates and archives a class through the management UI", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: sessionState("registrar"), viewport: { width: 390, height: 800 } });
+  try {
+    const page = await context.newPage();
+    await page.goto(origin + "/en/classes");
+    const create = page.locator(".catalog-create");
+    await create.getByText("Add record", { exact: true }).click();
+    await create.getByLabel("Name", { exact: true }).fill("Synthetic Browser Grade");
+    await create.getByLabel("Academic year", { exact: true }).selectOption(years.target.id);
+    await create.getByRole("button", { name: "Save", exact: true }).click();
+    const grade = page.getByRole("listitem").filter({ hasText: "Synthetic Browser Grade" });
+    await expect(grade).toBeVisible();
+    await grade.getByText("Edit", { exact: true }).click();
+    await grade.getByLabel("Name", { exact: true }).fill("Browser Grade Updated");
+    await grade.getByRole("button", { name: "Save", exact: true }).click();
+    const updated = page.getByRole("listitem").filter({ hasText: "Browser Grade Updated" });
+    await expect(updated).toBeVisible();
+    await updated.getByText("Archive", { exact: true }).click();
+    await updated.getByRole("button", { name: "Confirm archive" }).click();
+    await expect(updated).toHaveCount(0);
+    await page.getByRole("link", { name: "Archived", exact: true }).click();
+    await expect(updated).toContainText("Archived");
+  } finally { await context.close(); }
 });
 
 test("authorized school holiday is visible on mobile and scoped to the active campus", async ({ browser }) => {
