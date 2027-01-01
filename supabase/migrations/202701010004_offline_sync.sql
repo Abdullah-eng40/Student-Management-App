@@ -23,7 +23,8 @@ grant select, insert (id,school_id,campus_id,member_id,role,issued_at,expires_at
 
 create table school_admin.school_change_counters (
   school_id uuid primary key references school_admin.schools(id),
-  cursor bigint not null check (cursor >= 0)
+  cursor bigint not null check (cursor >= 0),
+  retained_through bigint not null default 0 check (retained_through >= 0 and retained_through <= cursor)
 );
 alter table school_admin.school_change_counters enable row level security;
 alter table school_admin.school_change_counters force row level security;
