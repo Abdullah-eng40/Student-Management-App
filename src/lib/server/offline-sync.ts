@@ -1,11 +1,13 @@
 import "server-only";
 import type { PoolClient } from "pg";
-import { audit } from "./admissions-data";
+import { audit,withReceipt } from "./admissions-data";
+import { randomUUID } from "node:crypto";
+import { writeNoticeInScope } from "./announcements";
 import { conflict, missingRecord } from "./admissions-api";
 import { HttpError, inScope, type Actor } from "./database";
 import { announcementsEnabled } from "./session";
 import { permits } from "@/lib/tenancy-permissions";
-import { cursorSchema, pullSchema, type TrustedDevice } from "@/lib/offline/contracts";
+import { cursorSchema, pullSchema, type TrustedDevice,type SyncMutation,type MutationResult } from "@/lib/offline/contracts";
 
 export function offlineSyncEnabled() {
   return process.env.OFFLINE_SYNC_ENABLED === "true";
@@ -82,7 +84,7 @@ export function pullChanges(actor:Actor,id:string,requested:string) {
     const reset=BigInt(requested)>BigInt(high);
     const from=reset?"0":requested;
     if(!announcementsEnabled()||!permits(actor.role,"announcements")) {
-      return pullSchema.parse({device,cursor:high,more:false,reset:true,changes:[]});
+      return pullSchema.parse({device,cursor:"0",more:false,reset:true,changes:[]});
     }
     const {rows}=await connection.query(
       `select c.cursor::text,c.entity_id as "entityId",c.version,
@@ -95,4 +97,33 @@ export function pullChanges(actor:Actor,id:string,requested:string) {
     const changes=rows.slice(0,100);
     return pullSchema.parse({device,cursor:rows.length>100?changes.at(-1)?.cursor:high,more:rows.length>100,reset,changes});
   });
+}
+
+export async function pushChanges(actor:Actor,deviceId:string,mutations:SyncMutation[],requestId:string):Promise<MutationResult[]> {
+  requireSync();
+  await deviceStatus(actor,deviceId);
+  const results:MutationResult[]=[];
+  for(const mutation of [...mutations].sort((a,b)=>a.sequence-b.sequence)) {
+    try {
+      const result=await inScope(actor,async connection=>{
+        await verifiedDevice(connection,actor,deviceId);
+        return withReceipt(connection,actor,"sync.push",mutation.mutationId,{deviceId,mutation},async()=>{
+          if(mutation.prerequisites.includes(mutation.mutationId))throw new HttpError(400,"INVALID_REQUEST","Invalid prerequisite.");
+          if(mutation.prerequisites.length){
+            const {rows:[row]}=await connection.query<{count:number}>("select count(*)::int as count from school_admin.operation_receipts where member_id=$1 and operation='sync.push' and idempotency_key=any($2::uuid[]) and outcome is not null",[actor.member_id,mutation.prerequisites]);
+            if(row.count!==new Set(mutation.prerequisites).size)throw new HttpError(424,"DEPENDENCY","Prerequisites have not posted.");
+          }
+          // Only safe campus drafts are authorized here. Final publication is never replayed offline.
+          const notice=await writeNoticeInScope(connection,actor,{action:"create",...mutation.payload,audience:{type:"campus",campusId:actor.campus_id}},randomUUID(),requestId);
+          return {noticeId:notice.id};
+        });
+      });
+      results.push({mutationId:mutation.mutationId,state:"acknowledged",outcome:result});
+    }catch(error){
+      if(!(error instanceof HttpError))throw error;
+      const state=error.status===409?"conflict":error.status===401?"needs-auth":error.status===403||error.status===404?"forbidden":error.status>=500?"retry":"blocked";
+      results.push({mutationId:mutation.mutationId,state});
+    }
+  }
+  return results;
 }
