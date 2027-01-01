@@ -40,8 +40,10 @@ async function exclusive<T>(workspace:WorkspaceScope,work:()=>Promise<T>):Promis
   return navigator.locks.request("school-admin-offline:"+workspaceKey(workspace),work);
 }
 async function api(path:string,body?:object){
-  const response=await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(8_000),
-    ...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
+  let response:Response;
+  try { response=await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(8_000),
+    ...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})}); }
+  catch { throw new SyncRequestError(0); }
   if(!response.ok)throw new SyncRequestError(response.status);
   const parsed=z.object({data:z.unknown()}).parse(await response.json());
   return parsed.data;
@@ -149,12 +151,12 @@ export function syncProjection(workspace:WorkspaceScope){
       if(epoch!==generation)throw new Error("Offline vault locked.");
       if(!page.more)break;
     }
-    return status(next);
+    notify();return status(next);
   });
 }
 export function pauseProjection(workspace:WorkspaceScope,paused:boolean){
   return withUnlocked(workspace,async(row,key,data)=>{
-    await save(row,key,{...data,paused,lastSeen:Date.now()});return status({...data,paused});
+    await save(row,key,{...data,paused,lastSeen:Date.now()});notify();return status({...data,paused});
   });
 }
 export async function revokePartition(workspace:WorkspaceScope){
