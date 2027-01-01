@@ -3,6 +3,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
+import { lockVault } from "@/lib/offline/store";
 
 type SettingsEndpoint = "/api/v1/auth/session" | "/api/v1/auth/logout" | "/api/v1/schools"
   | "/api/v1/campuses" | "/api/v1/memberships";
@@ -33,6 +34,7 @@ export function SettingsForm({ endpoint, method = "POST", label, action, targetI
         const result = errorBody.safeParse(await response.json());
         throw new Error(result.success ? result.data.error.message : "The change could not be saved.");
       }
+      if (endpoint === "/api/v1/auth/session" || endpoint === "/api/v1/auth/logout") lockVault(true);
       if (redirectTo) window.location.replace(redirectTo);
       else {
         setSaved(true);
