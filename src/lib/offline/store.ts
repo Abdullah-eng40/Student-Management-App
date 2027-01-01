@@ -1,7 +1,7 @@
 import Dexie, { type Table } from "dexie";
 import { z } from "zod";
 import { createVault, decryptValue, encryptValue, leaseValid, unlockVault, type Ciphertext, type VaultEnvelope } from "./crypto";
-import { cursorSchema, deviceSchema, noticeProjection, pullSchema, rosterProjection, rosterPullSchema, sameWorkspace, workspaceKey, draftPayload,mutationResultSchema,type CachedNotice,type CachedRoster,type TrustedDevice,type WorkspaceScope } from "./contracts";
+import { catalogProjection, catalogPullSchema, type CachedCatalog, cursorSchema, deviceSchema, noticeProjection, pullSchema, rosterProjection, rosterPullSchema, sameWorkspace, workspaceKey, draftPayload,mutationResultSchema,type CachedNotice,type CachedRoster,type TrustedDevice,type WorkspaceScope } from "./contracts";
 import { eligible,outboxEntrySchema,pendingCount,transition,type OutboxEntry } from "./queue";
 
 const dataSchema=z.object({
@@ -12,6 +12,7 @@ const dataSchema=z.object({
   snapshotAfter:z.uuid().optional(),
   notices:z.array(noticeProjection),
   roster:rosterProjection.optional(),
+  catalog:catalogProjection.optional(),
   paused:z.boolean(),
   outbox:z.array(outboxEntrySchema).default([]),
 });
@@ -165,9 +166,9 @@ async function withUnlocked<T>(workspace:WorkspaceScope,work:(row:VaultRow,key:C
     throw error;}
   });
 }
-export type VaultStatus={notices:CachedNotice[];roster?:CachedRoster;lastSynced:number|null;expiresAt:number;paused:boolean;pending:number;history:OutboxEntry[]};
+export type VaultStatus={notices:CachedNotice[];roster?:CachedRoster;catalog?:CachedCatalog;lastSynced:number|null;expiresAt:number;paused:boolean;pending:number;history:OutboxEntry[]};
 function status(data:Projection):VaultStatus{
-  return {notices:data.snapshotAfter||!data.lastSynced?[]:data.notices.filter(n=>Date.parse(n.expiresAt)>Date.now()),roster:data.roster,lastSynced:data.lastSynced,
+  return {notices:data.snapshotAfter||!data.lastSynced?[]:data.notices.filter(n=>Date.parse(n.expiresAt)>Date.now()),roster:data.roster,catalog:data.catalog,lastSynced:data.lastSynced,
     expiresAt:data.device.lease.expiresAt,paused:data.paused,pending:pendingCount(data.outbox),history:data.outbox.slice(-100)};
 }
 export function readProjection(workspace:WorkspaceScope){
@@ -201,6 +202,33 @@ export function saveOfflineRoster(workspace: WorkspaceScope, classId: string) {
     }
     verifyClock(result.device);
     const next = { ...data, device: result.device, roster: result.roster, lastSeen: Date.now() };
+    await save(row,key,next);
+    if (epoch !== generation) throw new Error("Offline vault locked.");
+    notify();
+    return status(next);
+  });
+}
+
+export function saveOfflineCatalog(workspace: WorkspaceScope, date: string) {
+  const schoolDate = z.iso.date().parse(date);
+  return withUnlocked(workspace, async (row,key,data,epoch) => {
+    const query = new URLSearchParams({ projection: "catalog", deviceId: row.scope.deviceId, date: schoolDate });
+    let result: z.infer<typeof catalogPullSchema>;
+    try {
+      result = catalogPullSchema.parse(await api(`/api/v1/sync/pull?${query}`));
+    } catch (error) {
+      if (error instanceof SyncRequestError && error.code === "CATALOG_UNAVAILABLE" && data.catalog && epoch === generation) {
+        await save(row,key,{ ...data, catalog: undefined, lastSeen: Date.now() });
+        notify();
+      }
+      throw error;
+    }
+    if (epoch !== generation || !sameWorkspace(result.device.scope, workspace)
+      || result.device.scope.deviceId !== row.scope.deviceId || result.catalog.date !== schoolDate) {
+      throw new Error("Device or catalog scope changed.");
+    }
+    verifyClock(result.device);
+    const next = { ...data, device: result.device, catalog: result.catalog, lastSeen: Date.now() };
     await save(row,key,next);
     if (epoch !== generation) throw new Error("Offline vault locked.");
     notify();
