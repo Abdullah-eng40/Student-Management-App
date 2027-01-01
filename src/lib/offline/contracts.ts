@@ -20,7 +20,7 @@ export const journalChange = z.object({
 });
 export const pullSchema = z.object({
   device:deviceSchema, cursor:cursorSchema, more:z.boolean(), reset:z.boolean(),
-  changes:z.array(journalChange).max(100),
+  changes:z.array(journalChange).max(100),snapshotAfter:z.uuid().optional(),
 });
 export type TrustedDevice = z.infer<typeof deviceSchema>;
 export type CachedNotice = z.infer<typeof noticeProjection>;
