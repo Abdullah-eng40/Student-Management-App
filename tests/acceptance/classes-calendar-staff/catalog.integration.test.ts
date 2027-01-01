@@ -63,6 +63,27 @@ describe("Class catalog, calendar and staff API", () => {
     expect(history.history).toEqual(expect.arrayContaining([expect.objectContaining({ effective_from: "2025-09-01" })]));
   });
 
+  it("retains an archived class but refuses new admissions and offline catalog access for it", async () => {
+    const client = await api("registrar");
+    const grade = record(await data(await client.post(endpoint("classes"), {
+      headers: op(), data: newClass("Archived Grade"),
+    }), 201));
+    await data(await client.patch(endpoint("classes"), { headers: op(), data: {
+      id: grade.id, version: grade.version, archived: true,
+    }}));
+    await expectDenied(await client.post(endpoint("admissions"), {
+      headers: op(), data: { action: "create", classId: grade.id, name: "Synthetic archived placement" },
+    }), 404);
+    expect(await data(await client.get(endpoint("classes") + "?id=" + grade.id))).toMatchObject({
+      id: grade.id, archived_at: expect.any(String),
+    });
+    const deviceId = randomUUID();
+    await data(await client.post(endpoint("sync/status"), { data: { deviceId, personal: true } }));
+    const catalog = record(record(await data(await client.get(endpoint("sync/pull") +
+      "?projection=catalog&deviceId=" + deviceId + "&date=" + classDate))).catalog);
+    expect(catalog.classes).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: grade.id })]));
+  });
+
   it("manages calendar years, in-range terms, sections and subjects without foreign references", async () => {
     const registrar = await api("registrar");
     const created = record(await data(await registrar.post(endpoint("years"), {
