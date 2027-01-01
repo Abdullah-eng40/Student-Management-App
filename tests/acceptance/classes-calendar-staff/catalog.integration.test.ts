@@ -13,7 +13,7 @@ const newClass = (name: string) => ({ name, yearId: years.target.id });
 describe("Class catalog, calendar and staff API", () => {
   it("rejects case and whitespace duplicates in one year but permits a separate year/campus", async () => {
     const registrar = await api("registrar");
-    const create = (name: string, yearId = years.target.id) => registrar.post(endpoint("classes"), {
+    const create = (name: string, yearId: string = years.target.id) => registrar.post(endpoint("classes"), {
       headers: op(), data: { name, yearId },
     });
     const first = record(await data(await create(classNames.duplicate), 201));
