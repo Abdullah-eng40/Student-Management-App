@@ -1,7 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { HttpError } from "./database";
-import { admissionChunkBytes, type AdmissionDocumentType } from "@/lib/admission-file-policy";
+import { admissionChunkBytes } from "@/lib/admission-file-policy";
+import type { NoticeDocumentType } from "@/lib/notice-file-policy";
 
 export const sha256 = (value: Uint8Array) => createHash("sha256").update(value).digest("hex");
 
@@ -45,7 +46,7 @@ export async function readChunk(request: Request) {
   return content;
 }
 
-export function matchesSignature(content: Buffer, mime: AdmissionDocumentType) {
+export function matchesSignature(content: Buffer, mime: NoticeDocumentType) {
   const starts = (value: string) => content.subarray(0, value.length).equals(Buffer.from(value, "ascii"));
   switch (mime) {
     case "application/pdf":
@@ -59,6 +60,9 @@ export function matchesSignature(content: Buffer, mime: AdmissionDocumentType) {
     case "image/webp":
       return content.length >= 12 && starts("RIFF") && content.subarray(8,12).toString("ascii") === "WEBP"
         && content.readUInt32LE(4) === content.length - 8;
+    case "image/gif":
+      return content.length >= 14 && (starts("GIF87a") || starts("GIF89a"))
+        && content.readUInt16LE(6) > 0 && content.readUInt16LE(8) > 0 && content.at(-1) === 0x3b;
   }
 }
 

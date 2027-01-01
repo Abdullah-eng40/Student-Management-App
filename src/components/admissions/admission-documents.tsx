@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { admissionChunkBytes, admissionDocumentAccept, admissionDocumentMaxBytes } from "@/lib/admission-file-policy";
+import { noticeDocumentMaxBytes, noticeDocumentTypes } from "@/lib/notice-file-policy";
 import type { Locale } from "@/lib/i18n/routing";
 
 type DocumentInfo = { id: string; filename: string; mime: string; bytes: number };
@@ -19,6 +20,13 @@ const copy = {
     done:"دستاویز اپ لوڈ ہو گئی۔", download:"ڈاؤن لوڈ" },
 } as const;
 
+const noticeCopy = {
+  en: { ...copy.en, heading: "Notice attachment", empty: "No attachment uploaded.", rules: "PDF, JPEG, PNG, GIF or WebP. Maximum 12 MiB.",
+    invalid: "Choose a supported nonempty attachment within 12 MiB." },
+  ur: { ...copy.ur, heading: "اطلاع کی منسلک فائل", empty: "کوئی فائل اپ لوڈ نہیں ہوئی۔", rules: "PDF، JPEG، PNG، GIF یا WebP۔ زیادہ سے زیادہ 12 MiB۔",
+    invalid: "درست فارمیٹ اور 12 MiB تک کی فائل منتخب کریں۔" },
+};
+
 async function checksum(content: ArrayBuffer) {
   const digest = await crypto.subtle.digest("SHA-256", content);
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,"0")).join("");
@@ -27,10 +35,25 @@ async function assertResponse(response: Response) {
   if(!response.ok) throw new Error("Upload failed");
 }
 
-export function AdmissionDocuments({ locale, applicationId, documents, editable, configured }:{
-  locale: Locale; applicationId: string; documents: DocumentInfo[]; editable: boolean; configured: boolean;
+type DocumentProps = { locale: Locale; documents: DocumentInfo[]; editable: boolean; configured: boolean };
+
+export function AdmissionDocuments({ applicationId, ...props }: DocumentProps & { applicationId: string }) {
+  return <PrivateDocuments {...props} target={{ applicationId }} />;
+}
+
+export function NoticeAttachment({ noticeId, ...props }: DocumentProps & { noticeId: string }) {
+  return <PrivateDocuments {...props} target={{ noticeId }} />;
+}
+
+function PrivateDocuments({ locale, target, documents, editable, configured }: DocumentProps & {
+  target: { applicationId: string } | { noticeId: string };
 }) {
-  const labels=copy[locale];
+  const notice = "noticeId" in target;
+  const labels = notice ? noticeCopy[locale] : copy[locale];
+  const accept = notice ? noticeDocumentTypes.join(",") : admissionDocumentAccept;
+  const maxBytes = notice ? noticeDocumentMaxBytes : admissionDocumentMaxBytes;
+  const labelId = notice ? "notice-attachment-title" : "admission-documents-title";
+  const rulesId = notice ? "notice-attachment-rules" : "admission-document-rules";
   const router=useRouter();
   const input=useRef<HTMLInputElement>(null);
   const retry=useRef<{file:File;key:string}|null>(null);
@@ -41,7 +64,7 @@ export function AdmissionDocuments({ locale, applicationId, documents, editable,
   const [message,setMessage]=useState("");
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if(!file || !admissionDocumentAccept.split(",").includes(file.type) || !file.size || file.size>admissionDocumentMaxBytes) {
+    if(!file || !accept.split(",").includes(file.type) || !file.size || file.size>maxBytes) {
       setError(labels.invalid); return;
     }
     if(retry.current?.file!==file) retry.current={file,key:crypto.randomUUID()};
@@ -50,7 +73,7 @@ export function AdmissionDocuments({ locale, applicationId, documents, editable,
       const content=await file.arrayBuffer();
       const start=await fetch("/api/v1/files/upload-sessions",{
         method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":retry.current.key},
-        body:JSON.stringify({applicationId,filename:file.name,mime:file.type,bytes:file.size,sha256:await checksum(content)}),
+        body:JSON.stringify({...target,filename:file.name,mime:file.type,bytes:file.size,sha256:await checksum(content)}),
         cache:"no-store",
       });
       await assertResponse(start);
@@ -74,8 +97,8 @@ export function AdmissionDocuments({ locale, applicationId, documents, editable,
     }catch { setError(labels.error); }
     finally { setBusy(false); }
   }
-  return <section aria-labelledby="admission-documents-title" className="admissions-flow">
-    <h2 id="admission-documents-title">{labels.heading}</h2>
+  return <section aria-labelledby={labelId} className="admissions-flow">
+    <h2 id={labelId}>{labels.heading}</h2>
     {!documents.length?<p>{labels.empty}</p>:<ul className="admissions-list">
       {documents.map(doc=><li key={doc.id}>
         <span><bdi>{doc.filename}</bdi> ({Math.ceil(doc.bytes/1024)} KiB)</span>
@@ -83,9 +106,9 @@ export function AdmissionDocuments({ locale, applicationId, documents, editable,
       </li>)}
     </ul>}
     {editable && (configured ? <form className="admissions-flow" onSubmit={submit}>
-      <p id="admission-document-rules">{labels.rules}</p>
+      <p id={rulesId}>{labels.rules}</p>
       <label>{labels.choose}
-        <input ref={input} type="file" accept={admissionDocumentAccept} aria-describedby="admission-document-rules"
+        <input ref={input} type="file" accept={accept} aria-describedby={rulesId}
           disabled={busy} onChange={event=>{setFile(event.target.files?.[0]??null); retry.current=null; setError(""); setMessage("");}}/>
       </label>
       <button className="admissions-button" type="submit" disabled={!file||busy}>{labels.upload}</button>

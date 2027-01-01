@@ -16,8 +16,12 @@ import { verifyProvisioning, verifyRuntimeGrants } from "./tenancy-db.mjs";
 import { storageFixture } from "./storage-fixture.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const mode = process.argv[2] ?? "all";
-if (!["all", "api", "browser"].includes(mode)) throw new Error("Choose all, api or browser.");
+const options = process.argv.slice(2);
+const suite = options[0] === "--announcements" ? "announcements" : "admissions-promotion";
+if (suite === "announcements") options.shift();
+const mode = options[0] ?? "all";
+if (options.length > 1 || !["all", "api", "browser"].includes(mode)) throw new Error("Choose all, api or browser.");
+const configuration = `tests/acceptance/${suite}`;
 
 function start(script, args, env) {
   const child = spawn(process.execPath, [join(root, script), ...args], { cwd: root, env, stdio: "inherit", windowsHide: true });
@@ -63,7 +67,7 @@ const adminPort = await port();
 const cluster = new EmbeddedPostgres({
   databaseDir: join(temporary, "cluster"),
   user: "postgres", password, port: adminPort, authMethod: "scram-sha-256",
-  postgresFlags: ["-h", "127.0.0.1"], initdbFlags: ["--no-locale", "--encoding=UTF8"],
+  postgresFlags: ["-h", "127.0.0.1", "-c", "unix_socket_directories="], initdbFlags: ["--no-locale", "--encoding=UTF8"],
   autoRehydrateSymlinks: true,
   onLog: () => undefined,
 });
@@ -125,6 +129,10 @@ try {
     DATABASE_URL_RUNTIME: `postgresql://admissions_test:${runtimePassword}@127.0.0.1:${adminPort}/postgres`,
     SUPABASE_URL: `http://127.0.0.1:${auth.address().port}`, SUPABASE_AUTH_KEY: syntheticAuthKey, SUPABASE_SERVICE_ROLE_KEY: syntheticStorageKey,
     CRON_SECRET: syntheticCronSecret,
+    ANNOUNCEMENTS_ENABLED: suite === "announcements" ? "true" : "false",
+    OFFLINE_SYNC_ENABLED: suite === "announcements" ? "true" : "false",
+    OFFLINE_LEASE_HOURS: "24",
+    NOTICE_LOG_RETENTION_DAYS: "30",
     APP_SESSION_HOURS: "12",
     NEXT_PUBLIC_SUPABASE_URL: "", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "" };
   const build = await start("node_modules/next/dist/bin/next", ["build", "--turbopack"], testEnv).completed;
@@ -145,7 +153,7 @@ try {
     try {
       await waitForApp(web.child);
       exitCodes.push(await start("node_modules/vitest/vitest.mjs", [
-        "run", "--config", "tests/acceptance/admissions-promotion/vitest.config.ts",
+        "run", "--config", `${configuration}/vitest.config.ts`,
       ], { ...testEnv, ADMISSIONS_TEST_MAINTENANCE_URL: `postgresql://postgres:${password}@127.0.0.1:${adminPort}/postgres` }).completed);
     } finally {
       web.child.kill();
@@ -156,7 +164,7 @@ try {
     storage.reset();
     await seedAdmissions(db, states);
     exitCodes.push(await start("node_modules/@playwright/test/cli.js", [
-      "test", "--config", "tests/acceptance/admissions-promotion/playwright.config.ts",
+      "test", "--config", `${configuration}/playwright.config.ts`,
     ], testEnv).completed);
   }
   process.exitCode = exitCodes.some(Boolean) ? 1 : 0;

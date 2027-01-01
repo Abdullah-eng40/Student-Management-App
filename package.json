@@ -14,9 +14,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "test:admissions": "node tests/acceptance/admissions-promotion/run.mjs"
+    "test:admissions": "node tests/acceptance/admissions-promotion/run.mjs",
+    "test:announcements": "node tests/acceptance/admissions-promotion/run.mjs --announcements"
   },
   "dependencies": {
+    "dexie": "^4.4.7",
     "lucide-react": "^1.96.0",
     "next": "^16.5.1",
     "pg": "^8.23.1",
