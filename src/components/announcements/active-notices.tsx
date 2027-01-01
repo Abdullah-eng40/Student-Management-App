@@ -6,6 +6,8 @@ import { z } from "zod";
 import { noticeCopy } from "@/lib/i18n/announcements";
 import type { Locale } from "@/lib/i18n/routing";
 import type { Notice } from "@/lib/server/announcements";
+import type { WorkspaceScope } from "@/lib/offline/contracts";
+import { TrustedNoticeCache } from "@/components/offline/trusted-notice-cache";
 
 const feedSchema=z.object({data:z.array(z.object({
   id:z.uuid(),title:z.string(),description:z.string(),expiresAt:z.iso.datetime({offset:true}),status:z.literal("published"),
@@ -22,7 +24,7 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function ActiveNotices({ locale, initial }: { locale: Locale; initial: Notice[] }) {
+export function ActiveNotices({ locale, initial, offlineScope }: { locale: Locale; initial: Notice[]; offlineScope?:WorkspaceScope }) {
   const copy = noticeCopy[locale];
   const online = useSyncExternalStore(subscribe, () => navigator.onLine, () => true);
   const [now, setNow] = useState<number | null>(null);
@@ -82,7 +84,8 @@ export function ActiveNotices({ locale, initial }: { locale: Locale; initial: No
 
   return <section aria-labelledby="active-notices" className="notice-group">
     <h2 id="active-notices">{copy.active}</h2>
-    {!online ? <p role="status">{copy.offline}</p> : current?.unavailable ? <p role="status">{copy.loadError}</p>
+    {offlineScope&&<TrustedNoticeCache scope={offlineScope} locale={locale}/>}
+    {!online ? (!offlineScope&&<p role="status">{copy.offline}</p>) : current?.unavailable ? <p role="status">{copy.loadError}</p>
       : active.length === 0 ? <p>{copy.emptyActive}</p> :
       <ul className="admissions-list">{active.map(notice => <li key={notice.id}>
         <h3><Link className="admissions-link" href={`/${locale}/announcements/${notice.id}`}><bdi>{notice.title}</bdi></Link></h3>
