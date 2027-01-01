@@ -9,6 +9,8 @@ export const offlineCopy = {
     offline:"Offline copy; not live. Withdrawals made elsewhere will appear after reconnecting.",
     synced:"Offline copy synced",storage:"Browser storage",storageUnknown:"Storage estimate unavailable",
     back:"Back to settings",noticeUnlock:"Unlock the trusted device to view cached notices.",blocked:"Offline sync is not available.",
+    draft:"Create offline draft",saveDraft:"Save local draft",draftSaved:"Draft queued, not published.",draftTitle:"Title",draftBody:"Description",draftExpiry:"Expiry (device time)",
+    retry:"Retry pending changes",history:"Recent changes",leaveWarning:"Unsynced changes will remain locked in this workspace. Leave anyway?",storageWarning:"Offline storage could not be checked. Leave anyway?",
   },
   ur:{
     title:"آف لائن ہم وقت سازی",privateDevice:"صرف ذاتی یا اسکول سے منظور شدہ آلہ رجسٹر کریں۔ مشترکہ آلات پر آف لائن رسائی بند رکھیں۔",
@@ -20,5 +22,7 @@ export const offlineCopy = {
     offline:"آف لائن نقل؛ تازہ نہیں۔ دوسرے آلے پر منسوخ ہونے والے نوٹس دوبارہ کنکشن پر ظاہر ہوں گے۔",
     synced:"آف لائن نقل ہم وقت ہوگئی",storage:"براؤزر کا ذخیرہ",storageUnknown:"ذخیرے کا اندازہ دستیاب نہیں",
     back:"ترتیبات پر واپس جائیں",noticeUnlock:"محفوظ نوٹس دیکھنے کے لیے قابل اعتماد آلہ کھولیں۔",blocked:"آف لائن ہم وقت سازی دستیاب نہیں ہے۔",
+    draft:"آف لائن مسودہ بنائیں",saveDraft:"مقامی مسودہ محفوظ کریں",draftSaved:"مسودہ قطار میں ہے، شائع نہیں ہوا۔",draftTitle:"عنوان",draftBody:"تفصیل",draftExpiry:"میعاد (آلے کا وقت)",
+    retry:"زیر التوا تبدیلیاں دوبارہ بھیجیں",history:"حالیہ تبدیلیاں",leaveWarning:"غیر ہم وقت تبدیلیاں اس جگہ مقفل رہیں گی۔ پھر بھی جائیں؟",storageWarning:"آف لائن ذخیرہ چیک نہیں ہو سکا۔ پھر بھی جائیں؟",
   },
 } as const;
