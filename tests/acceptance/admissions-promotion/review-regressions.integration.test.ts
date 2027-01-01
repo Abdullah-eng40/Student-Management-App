@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { Client } from "pg";
 import { expect, test } from "vitest";
 import { api, data, expectDenied, record } from "./api-fixtures";
 import { classes } from "./fixtures";
@@ -66,6 +67,27 @@ test("FR-STU-006 after the boundary, stale approvals cannot alter committed enro
   const actor = await api("other-campus");
   const body = { action: "preview", sourceYearId: postBoundary.sourceYear, targetYearId: advance.sourceYear,
     mappings: [{ fromClassId: postBoundary.sourceClass, toClassId: advance.sourceClass }], exceptions: [] };
+  const changedCalendar = record(await data(await actor.post(promotions, { data: body })));
+  const historyPath = "/api/v1/enrollments";
+  const historyQuery = { params: { studentId: postBoundary.student } };
+  const originalHistory = await data(await actor.get(historyPath, historyQuery));
+  const maintenanceUrl = process.env.ADMISSIONS_TEST_MAINTENANCE_URL;
+  if (!maintenanceUrl) throw new Error("Isolated maintenance fixture required.");
+  const connection = new Client({ connectionString: maintenanceUrl });
+  await connection.connect();
+  try {
+    await connection.query("update school_admin.academic_years set ends_on = ends_on - 1 where id = $1", [postBoundary.sourceYear]);
+    try {
+      await expectDenied(await actor.post(promotions, operation({
+        action: "approve", previewId: changedCalendar.previewId, enrollmentIds: [postBoundary.enrollment],
+      })), 409);
+      expect(await data(await actor.get(historyPath, historyQuery))).toEqual(originalHistory);
+    } finally {
+      await connection.query("update school_admin.academic_years set ends_on = ends_on + 1 where id = $1", [postBoundary.sourceYear]);
+    }
+  } finally {
+    await connection.end();
+  }
   const first = record(await data(await actor.post(promotions, { data: body })));
   const stale = record(await data(await actor.post(promotions, { data: body })));
   expect(first.canApplyNow).toBe(true);
