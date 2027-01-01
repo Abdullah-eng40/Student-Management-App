@@ -3,7 +3,7 @@ import { useState,type FormEvent } from "react";
 import { offlineCopy } from "@/lib/i18n/offline";
 import type { Locale } from "@/lib/i18n/routing";
 import type { WorkspaceScope } from "@/lib/offline/contracts";
-import { enrollVault,unlockPartition,lockVault,pauseProjection,revokePartition } from "@/lib/offline/store";
+import { enrollVault,unlockPartition,lockVault,pauseProjection,revokePartition,retryOfflineWork } from "@/lib/offline/store";
 import { useVault } from "./use-vault";
 
 export function DevicePanel({scope,locale,compact=false}:{scope:WorkspaceScope;locale:Locale;compact?:boolean}){
@@ -38,13 +38,15 @@ export function DevicePanel({scope,locale,compact=false}:{scope:WorkspaceScope;l
       {!compact&&<dl>
         <dt>{copy.lastSync}</dt><dd>{status.lastSynced?new Date(status.lastSynced).toLocaleString(locale):copy.never}</dd>
         <dt>{copy.lease}</dt><dd>{new Date(status.expiresAt).toLocaleString(locale)}</dd>
-        <dt>{copy.pending}</dt><dd>0</dd>
+        <dt>{copy.pending}</dt><dd>{status.pending}</dd>
       </dl>}
       {!compact&&<div className="admissions-controls">
         <button onClick={()=>void run(()=>Promise.resolve(),true)} disabled={busy||status.paused}>{copy.sync}</button>
         <button onClick={()=>void run(()=>pauseProjection(scope,!status.paused),!status.paused)} disabled={busy}>{status.paused?copy.resume:copy.pause}</button>
+        <button onClick={()=>void run(()=>retryOfflineWork(scope),true)} disabled={busy||status.paused||!status.pending}>{copy.retry}</button>
         <button onClick={()=>{lockVault(true);void refresh();}}>{copy.lock}</button>
       </div>}
+      {!compact&&status.history.length>0&&<section aria-label={copy.history}><h2>{copy.history}</h2><ul className="admissions-list">{status.history.map(entry=><li key={entry.mutation.mutationId}><bdi>{entry.mutation.payload.title}</bdi> <span>{entry.state}</span></li>)}</ul></section>}
     </>}
     {!compact&&exists&&<button disabled={busy} onClick={()=>void run(()=>revokePartition(scope))}>{copy.revoke}</button>}
     {!compact&&<div>
