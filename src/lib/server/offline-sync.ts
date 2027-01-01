@@ -34,9 +34,8 @@ async function lookup(connection:PoolClient,id:string) {
 }
 async function verifiedDevice(connection:PoolClient,actor:Actor,id:string) {
   const row=await lookup(connection,id);
-  if(row.revoked_at || row.role!==actor.role || row.expires_at.getTime()<=Date.now()) {
-    throw new HttpError(403,"FORBIDDEN","Device trust expired or was revoked. Sign in and review the device.");
-  }
+  if(row.revoked_at||row.role!==actor.role)throw new HttpError(403,"FORBIDDEN","Device trust was revoked. Sign in and review the device.");
+  if(row.expires_at.getTime()<=Date.now())throw new HttpError(409,"LEASE_EXPIRED","Renew this device online.");
   return describe(actor,row);
 }
 export function enrollDevice(actor:Actor,id:string,requestId:string) {
