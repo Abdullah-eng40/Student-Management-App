@@ -128,7 +128,7 @@ describe("Class catalog, calendar and staff API", () => {
     const settings = await data(await registrar.get(endpoint("calendar") + "?date=2030-06-01"));
     expect(settings).toMatchObject({ class_label: "batch", version: 1, working: false });
     await expectDenied(await owner.patch(endpoint("calendar/settings"), { headers: op(), data: input }), 409);
-    expect(await data(await (await api("other-school")).get(endpoint("calendar"))).toMatchObject({ class_label: "class", version: 0 });
+    expect(await data(await (await api("other-school")).get(endpoint("calendar")))).toMatchObject({ class_label: "class", version: 0 });
   });
 
   it("validates same-origin mutations and shares school-local holiday overrides with authorized viewers", async () => {
