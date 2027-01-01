@@ -50,7 +50,7 @@ function paddedWebP(size:number){
   const result=Buffer.concat([base,padding]);result.writeUInt32LE(result.length-8,4);
   return result;
 }
-function syntheticPDF(size:number){
+export function syntheticPDF(size:number){
   const stream="BT /F1 18 Tf 54 680 Td (Synthetic admission test document) Tj ET\n";
   const objects=[
     "<< /Type /Catalog /Pages 2 0 R >>",

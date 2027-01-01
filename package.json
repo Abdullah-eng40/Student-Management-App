@@ -14,7 +14,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "test:admissions": "node tests/acceptance/admissions-promotion/run.mjs"
+    "test:admissions": "node tests/acceptance/admissions-promotion/run.mjs",
+    "test:announcements": "node tests/acceptance/admissions-promotion/run.mjs --announcements"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",
