@@ -38,8 +38,10 @@ export async function authenticatePassword(email: string, password: string) {
 }
 
 // Storage operations remain server-only and are called after the application verifies
-// actor, entitlement, campus and Application/File identity. The browser never sees a URL or key.
+// actor, entitlement, campus and resource identity. The browser never sees a URL or key.
 const admissionBucket = "school-admissions-private";
+export const noticeBucket = "school-notices-private";
+type PrivateBucket = typeof admissionBucket | typeof noticeBucket;
 
 function storageConfiguration() {
   const auth = authConfiguration();
@@ -64,17 +66,17 @@ async function admissionStorage(path: string, method: string, extra?: HeadersIni
     cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20_000) });
 }
 
-function encodedObject(path: string) {
-  return `${admissionBucket}/${path.split("/").map(encodeURIComponent).join("/")}`;
+function encodedObject(path: string, bucket: PrivateBucket) {
+  return `${bucket}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-export function getAdmissionObject(path: string, range: string | null, head = false) {
-  return admissionStorage(`/storage/v1/object/authenticated/${encodedObject(path)}`, head ? "HEAD" : "GET",
+export function getAdmissionObject(path: string, range: string | null, head = false, bucket: PrivateBucket = admissionBucket) {
+  return admissionStorage(`/storage/v1/object/authenticated/${encodedObject(path, bucket)}`, head ? "HEAD" : "GET",
     range ? { Range: range } : undefined);
 }
 
-export async function putAdmissionObject(path: string, content: Uint8Array, mime: string, checksum: string) {
-  const response = await admissionStorage(`/storage/v1/object/${encodedObject(path)}`, "POST",
+export async function putAdmissionObject(path: string, content: Uint8Array, mime: string, checksum: string, bucket: PrivateBucket = admissionBucket) {
+  const response = await admissionStorage(`/storage/v1/object/${encodedObject(path, bucket)}`, "POST",
     { "Content-Type": mime, "x-upsert": "false", "Cache-Control": "no-store" }, new Uint8Array(content));
   if (response.ok) {
     await response.body?.cancel();
@@ -83,7 +85,7 @@ export async function putAdmissionObject(path: string, content: Uint8Array, mime
   await response.body?.cancel();
   // A lost response or failed reference commit can leave an object at this immutable
   // path. Never overwrite it: verify both size and hash before reusing it.
-  const existing = await getAdmissionObject(path, null);
+  const existing = await getAdmissionObject(path, null, false, bucket);
   if (existing.ok && Number(existing.headers.get("Content-Length")) === content.length) {
     const { createHash } = await import("node:crypto");
     const reader = existing.body?.getReader();
@@ -108,8 +110,8 @@ export async function putAdmissionObject(path: string, content: Uint8Array, mime
   throw new Error("Private document storage could not commit.");
 }
 
-export async function deleteAdmissionObject(path: string) {
-  const response = await admissionStorage(`/storage/v1/object/${admissionBucket}`, "DELETE",
+export async function deleteAdmissionObject(path: string, bucket: PrivateBucket = admissionBucket) {
+  const response = await admissionStorage(`/storage/v1/object/${bucket}`, "DELETE",
     { "Content-Type": "application/json" }, JSON.stringify({ prefixes: [path] }));
   await response.body?.cancel();
   if (!response.ok) throw new Error("Private document cleanup failed.");

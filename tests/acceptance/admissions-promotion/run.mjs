@@ -129,6 +129,8 @@ try {
     DATABASE_URL_RUNTIME: `postgresql://admissions_test:${runtimePassword}@127.0.0.1:${adminPort}/postgres`,
     SUPABASE_URL: `http://127.0.0.1:${auth.address().port}`, SUPABASE_AUTH_KEY: syntheticAuthKey, SUPABASE_SERVICE_ROLE_KEY: syntheticStorageKey,
     CRON_SECRET: syntheticCronSecret,
+    ANNOUNCEMENTS_ENABLED: suite === "announcements" ? "true" : "false",
+    NOTICE_LOG_RETENTION_DAYS: "30",
     APP_SESSION_HOURS: "12",
     NEXT_PUBLIC_SUPABASE_URL: "", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "" };
   const build = await start("node_modules/next/dist/bin/next", ["build", "--turbopack"], testEnv).completed;

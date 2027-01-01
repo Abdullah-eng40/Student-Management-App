@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request, context: {params: Promise<{id:string}>}) {
   return apiRoute(async (req,actor)=>{
     const index=new URL(req.url).searchParams.get("index");
-    if(index===null || !/^[0-2]$/.test(index)) throw new HttpError(400,"INVALID_REQUEST","Invalid chunk index.");
+    if(index===null || !/^[0-5]$/.test(index)) throw new HttpError(400,"INVALID_REQUEST","Invalid chunk index.");
     return saveAdmissionChunk(actor,readId((await context.params).id),Number(index),await readChunk(req));
-  })(request);
+  }, "session")(request);
 }
