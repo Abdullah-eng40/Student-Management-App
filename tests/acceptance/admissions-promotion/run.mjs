@@ -67,7 +67,7 @@ const adminPort = await port();
 const cluster = new EmbeddedPostgres({
   databaseDir: join(temporary, "cluster"),
   user: "postgres", password, port: adminPort, authMethod: "scram-sha-256",
-  postgresFlags: ["-h", "127.0.0.1"], initdbFlags: ["--no-locale", "--encoding=UTF8"],
+  postgresFlags: ["-h", "127.0.0.1", "-c", "unix_socket_directories="], initdbFlags: ["--no-locale", "--encoding=UTF8"],
   autoRehydrateSymlinks: true,
   onLog: () => undefined,
 });
