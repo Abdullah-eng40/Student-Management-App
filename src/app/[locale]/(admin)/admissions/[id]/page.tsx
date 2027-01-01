@@ -7,6 +7,9 @@ import { ConvertApplication } from "@/components/admissions/convert-application"
 import { IntakeForm } from "@/components/admissions/intake-form";
 import { IntakeFieldValues, IntakeOwnerForm } from "@/components/admissions/detail-controls";
 import { PrintableDocument } from "@/components/admissions/printable-document";
+import { AdmissionDocuments } from "@/components/admissions/admission-documents";
+import { listAdmissionFiles } from "@/lib/server/admission-files";
+import { privateAdmissionStorageConfigured } from "@/lib/supabase/server";
 import { readLocale } from "@/lib/i18n/locale-params";
 import { intakeSettings, readApplication } from "@/lib/server/admissions-data";
 import { requirePageActor } from "@/lib/server/session";
@@ -20,7 +23,7 @@ export default async function ApplicationPage({ params }: { params: Promise<{ lo
   const application = await readApplication(actor, id);
   if (!application) notFound();
   const statuses = nextIntakeStatuses(application.status, actor.can_approve);
-  const settings = await intakeSettings(actor);
+  const [settings, documents] = await Promise.all([intakeSettings(actor), listAdmissionFiles(actor, id)]);
   const ownerLabel = settings.owners.find((owner) => owner.id === application.ownerId)?.label;
   const editable = !["accepted", "admitted", "rejected", "withdrawn"].includes(application.status);
 
@@ -53,6 +56,7 @@ export default async function ApplicationPage({ params }: { params: Promise<{ lo
           ))}</ul>
         </section>
       )}
+      <AdmissionDocuments locale={locale} applicationId={id} documents={documents} editable={editable} configured={privateAdmissionStorageConfigured()} />
       {statuses.length > 0 && <IntakeForm key={application.status} locale={locale} mode="transition" applicationId={id} statuses={statuses} />}
       {actor.can_approve && application.status === "accepted" && <ConvertApplication locale={locale} applicationId={id} />}
       {application.studentId && <Link className="admissions-link" href={`/${locale}/students/${application.studentId}`}>{copy.studentRecord}</Link>}

@@ -13,6 +13,7 @@ import { Client } from "pg";
 import { origin, syntheticLogin } from "./fixtures.ts";
 import { seedAdmissions } from "./seed.mjs";
 import { verifyProvisioning, verifyRuntimeGrants } from "./tenancy-db.mjs";
+import { storageFixture } from "./storage-fixture.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const mode = process.argv[2] ?? "all";
@@ -68,7 +69,11 @@ const cluster = new EmbeddedPostgres({
 });
 const db = new Client({ host: "127.0.0.1", port: adminPort, database: "postgres", user: "postgres", password });
 const syntheticAuthKey = randomBytes(32).toString("hex");
+const syntheticStorageKey = randomBytes(32).toString("hex");
+const storage = storageFixture(syntheticStorageKey);
+const syntheticCronSecret = randomBytes(32).toString("hex");
 const auth = createHttpServer(async (request, response) => {
+  if (await storage.handle(request, response)) return;
   if (request.method !== "POST" || request.url !== "/auth/v1/token?grant_type=password" || request.headers.apikey !== syntheticAuthKey) {
     response.writeHead(403).end();
     return;
@@ -118,7 +123,8 @@ try {
 
   const testEnv = { ...process.env, APP_ORIGIN: origin, ADMISSIONS_TEST_STATE_DIR: states,
     DATABASE_URL_RUNTIME: `postgresql://admissions_test:${runtimePassword}@127.0.0.1:${adminPort}/postgres`,
-    SUPABASE_URL: `http://127.0.0.1:${auth.address().port}`, SUPABASE_AUTH_KEY: syntheticAuthKey, SUPABASE_SERVICE_ROLE_KEY: "",
+    SUPABASE_URL: `http://127.0.0.1:${auth.address().port}`, SUPABASE_AUTH_KEY: syntheticAuthKey, SUPABASE_SERVICE_ROLE_KEY: syntheticStorageKey,
+    CRON_SECRET: syntheticCronSecret,
     APP_SESSION_HOURS: "12",
     NEXT_PUBLIC_SUPABASE_URL: "", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "" };
   const build = await start("node_modules/next/dist/bin/next", ["build", "--turbopack"], testEnv).completed;
@@ -126,12 +132,13 @@ try {
   const assets = join(root, ".next/static");
   for (const asset of (await readdir(assets, { recursive: true })).filter((name) => name.endsWith(".js"))) {
     const source = await readFile(join(assets, asset), "utf8");
-    assert.ok(!source.includes(syntheticAuthKey) && !source.includes("/auth/v1/token"), "Provider credentials and calls must stay server-side.");
+    assert.ok(!source.includes(syntheticAuthKey) && !source.includes(syntheticStorageKey) && !source.includes(syntheticCronSecret) && !source.includes("/auth/v1/token") && !source.includes("/storage/v1/object/authenticated/"), "Provider credentials and calls must stay server-side.");
   }
   console.log("Tenancy build: synthetic Auth key and provider password endpoint are absent from browser scripts.");
 
   const exitCodes = [];
   if (mode !== "browser") {
+    storage.reset();
     await seedAdmissions(db, states);
     await verifyRuntimeGrants(testEnv.DATABASE_URL_RUNTIME);
     const web = start("node_modules/next/dist/bin/next", ["start", "--hostname", "127.0.0.1", "--port", "3100"], testEnv);
@@ -139,13 +146,14 @@ try {
       await waitForApp(web.child);
       exitCodes.push(await start("node_modules/vitest/vitest.mjs", [
         "run", "--config", "tests/acceptance/admissions-promotion/vitest.config.ts",
-      ], testEnv).completed);
+      ], { ...testEnv, ADMISSIONS_TEST_MAINTENANCE_URL: `postgresql://postgres:${password}@127.0.0.1:${adminPort}/postgres` }).completed);
     } finally {
       web.child.kill();
       await web.completed;
     }
   }
   if (mode !== "api") {
+    storage.reset();
     await seedAdmissions(db, states);
     exitCodes.push(await start("node_modules/@playwright/test/cli.js", [
       "test", "--config", "tests/acceptance/admissions-promotion/playwright.config.ts",

@@ -105,6 +105,7 @@ export async function seedAdmissions(db, stateDir) {
       values ($1,$2,$3,'owner','Test Scope Owner')`, [owner, campuses.a2.schoolId, campuses.a2.campusId]);
     await extraActor(db, stateDir, "owner-admin", "owner", campuses.a1);
     await extraActor(db, stateDir, "cashier", "cashier", campuses.a1);
+    await extraActor(db, stateDir, "cashier-revocation", "cashier", campuses.a1);
     await extraActor(db, stateDir, "gated", "approver", { schoolId: gatedSchool, campusId: gatedCampus });
     const expired = await extraActor(db, stateDir, "expired", "registrar", campuses.a1);
     await db.query(`update school_admin.app_sessions set expires_at = now() - interval '1 minute'

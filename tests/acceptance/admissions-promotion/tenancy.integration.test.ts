@@ -36,7 +36,7 @@ test("an authorized switch rotates the existing session and logout revokes it", 
 
 test("a scoped owner can revoke a cashier without exposing other campuses or allowing escalation", async () => {
   const owner = await api("owner-admin");
-  const cashier = await api("cashier");
+  const cashier = await api("cashier-revocation");
   const foreign = await api("other-school");
   const otherCampusActor = record(await data(await (await api("other-campus")).get(session)));
   const own = record(await data(await cashier.get(session)));
