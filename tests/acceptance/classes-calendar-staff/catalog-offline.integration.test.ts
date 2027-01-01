@@ -15,7 +15,11 @@ test("catalog projection is metadata only and never leaves the approved deviceâ€
   expect(projection).toMatchObject({ date: classDate, timezone: "Asia/Karachi", classes: expect.arrayContaining([
     { id: classes.promoted.id, name: classes.promoted.label, year: years.target.label },
   ])});
-  expect(JSON.stringify(projection)).not.toMatch(/student|staff|admissionNo|document/i);
+  expect(Object.keys(projection).sort()).toEqual(["classes", "date", "override", "savedAt", "timezone", "working"]);
+  if (!Array.isArray(projection.classes)) throw new Error("Expected class metadata rows.");
+  for (const grade of projection.classes) {
+    expect(Object.keys(record(grade)).sort()).toEqual(["id", "name", "year"]);
+  }
   expect(response.headers()["cache-control"]).toBe("private, no-store");
   await expectDenied(await foreignCampus.get(query), 404);
   await expectDenied(await foreignSchool.get(query), 404);
