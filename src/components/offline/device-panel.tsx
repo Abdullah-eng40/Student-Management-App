@@ -11,7 +11,7 @@ export function DevicePanel({scope,locale,compact=false}:{scope:WorkspaceScope;l
   const {exists,status,failed,refresh}=useVault(scope);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState(false);
-  const [storage,setStorage]=useState<number|null>(null);
+  const [storage,setStorage]=useState<{usage:number;quota:number}|null>(null);
   async function run(action:()=>Promise<unknown>,sync=false){
     setBusy(true);setError(false);
     try{await action();await refresh(sync);}
@@ -50,8 +50,8 @@ export function DevicePanel({scope,locale,compact=false}:{scope:WorkspaceScope;l
     </>}
     {!compact&&exists&&<button disabled={busy} onClick={()=>void run(()=>revokePartition(scope))}>{copy.revoke}</button>}
     {!compact&&<div>
-      <button onClick={()=>void navigator.storage?.estimate().then(value=>setStorage(Math.round((value.usage??0)/1024)),()=>setStorage(null))}>{copy.storage}</button>
-      <p>{storage===null?copy.storageUnknown:<bdi>{storage} KiB</bdi>}</p>
+      <button onClick={()=>void navigator.storage?.estimate().then(value=>setStorage({usage:Math.round((value.usage??0)/1024),quota:Math.round((value.quota??0)/1024)}),()=>setStorage(null))}>{copy.storage}</button>
+      <p>{storage===null?copy.storageUnknown:<bdi>{storage.usage} / {storage.quota} KiB</bdi>}</p>
     </div>}
     {(failed||error)&&<p role="alert">{copy.unavailable}</p>}
   </section>;
