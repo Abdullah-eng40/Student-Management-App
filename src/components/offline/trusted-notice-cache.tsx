@@ -8,6 +8,7 @@ import { DevicePanel } from "./device-panel";
 import { useVault } from "./use-vault";
 import { OfflineDraft } from "./offline-draft";
 import { OfflineRoster } from "./roster";
+import { CachedClassCalendar } from "./catalog-cache";
 function subscribe(fn:()=>void){
   window.addEventListener("online",fn);window.addEventListener("offline",fn);
   return()=>{window.removeEventListener("online",fn);window.removeEventListener("offline",fn);};
@@ -30,6 +31,7 @@ export function TrustedNoticeCache({scope,locale,showRoster=false}:{scope:Worksp
         <h3><bdi>{n.title}</bdi></h3><p dir="auto">{n.description}</p>
       </li>)}</ul>
       {showRoster&&status.roster&&<OfflineRoster roster={status.roster} locale={locale}/>}
+      {showRoster&&status.catalog&&<CachedClassCalendar catalog={status.catalog} locale={locale}/>}
     </>}
   </>;
 }
