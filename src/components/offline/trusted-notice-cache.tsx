@@ -6,6 +6,7 @@ import type { WorkspaceScope } from "@/lib/offline/contracts";
 import { unlocked } from "@/lib/offline/store";
 import { DevicePanel } from "./device-panel";
 import { useVault } from "./use-vault";
+import { OfflineDraft } from "./offline-draft";
 function subscribe(fn:()=>void){
   window.addEventListener("online",fn);window.addEventListener("offline",fn);
   return()=>{window.removeEventListener("online",fn);window.removeEventListener("offline",fn);};
@@ -23,6 +24,7 @@ export function TrustedNoticeCache({scope,locale}:{scope:WorkspaceScope;locale:L
     <DevicePanel scope={scope} locale={locale} compact/>
     {!online&&status&&unlocked(scope)&&now!==null&&now<status.expiresAt&&<>
       <p role="status">{copy.offline}</p>
+      {["owner","approver","registrar"].includes(scope.role)&&<OfflineDraft scope={scope} locale={locale}/>}
       <ul className="admissions-list">{status.notices.filter(n=>Date.parse(n.expiresAt)>now).map(n=><li key={n.id}>
         <h3><bdi>{n.title}</bdi></h3><p dir="auto">{n.description}</p>
       </li>)}</ul>
