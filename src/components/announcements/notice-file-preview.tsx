@@ -67,9 +67,9 @@ function PdfPreview({file,locale}:{file:PreviewFile;locale:Locale}) {
       if(controller.signal.aborted) return;
       pdfjs.GlobalWorkerOptions.workerSrc="/pdfjs/pdf.worker.min.mjs";
       // Render page pixels only, without executing annotations, scripts or XFA.
-      task=pdfjs.getDocument({data:bytes,enableXfa:false,isEvalSupported:false,
+      task=pdfjs.getDocument({data:bytes,enableXfa:false,stopAtErrors:true,maxImageSize:16_000_000,
         cMapUrl:"/pdfjs/cmaps/",cMapPacked:true,standardFontDataUrl:"/pdfjs/standard_fonts/",
-        wasmUrl:"/pdfjs/wasm/",useWasm:false});
+        iccUrl:"/pdfjs/iccs/",wasmUrl:"/pdfjs/wasm/",useWasm:false});
       const loaded=await task.promise;
       if(!controller.signal.aborted) setDocument(loaded);
     }
@@ -87,7 +87,9 @@ function PdfPreview({file,locale}:{file:PreviewFile;locale:Locale}) {
       const viewport=pdfPage.getViewport({scale:Math.min(1.5,1200/Math.max(original.width,original.height))});
       const element=canvas.current;
       element.width=Math.ceil(viewport.width); element.height=Math.ceil(viewport.height);
-      rendering=pdfPage.render({canvas:element,viewport});
+      const { AnnotationMode }=await import("pdfjs-dist");
+      if(cancelled) return;
+      rendering=pdfPage.render({canvas:element,viewport,annotationMode:AnnotationMode.DISABLE});
       await rendering.promise;
       if(!cancelled) setRendered(page);
     }
