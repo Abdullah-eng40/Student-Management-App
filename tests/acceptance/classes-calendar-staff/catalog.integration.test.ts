@@ -119,6 +119,18 @@ describe("Class catalog, calendar and staff API", () => {
     }
   });
 
+  it("requires an owner to edit timezone, weekly defaults and coaching labels", async () => {
+    const registrar = await api("registrar");
+    const owner = await api("owner-admin");
+    const input = { version: 0, timezone: "Asia/Karachi", classLabel: "batch", workingWeekdays: [1, 2, 3, 4, 5] };
+    await expectDenied(await registrar.patch(endpoint("calendar/settings"), { headers: op(), data: input }), 403);
+    await data(await owner.patch(endpoint("calendar/settings"), { headers: op(), data: input }));
+    const settings = await data(await registrar.get(endpoint("calendar") + "?date=2030-06-01"));
+    expect(settings).toMatchObject({ class_label: "batch", version: 1, working: false });
+    await expectDenied(await owner.patch(endpoint("calendar/settings"), { headers: op(), data: input }), 409);
+    expect(await data(await (await api("other-school")).get(endpoint("calendar"))).toMatchObject({ class_label: "class", version: 0 });
+  });
+
   it("validates same-origin mutations and shares school-local holiday overrides with authorized viewers", async () => {
     const registrar = await api("registrar");
     const body = { date: classDate, name: classNames.holiday, isWorking: false };
