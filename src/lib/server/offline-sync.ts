@@ -1,13 +1,13 @@
 import "server-only";
 import type { PoolClient } from "pg";
-import { audit,withReceipt } from "./admissions-data";
+import { audit,schoolLocalDate,withReceipt } from "./admissions-data";
 import { randomUUID } from "node:crypto";
 import { writeNoticeInScope } from "./announcements";
 import { conflict, missingRecord } from "./admissions-api";
 import { HttpError, inScope, type Actor } from "./database";
-import { announcementsEnabled } from "./session";
+import { announcementsEnabled,requireCapability } from "./session";
 import { permits } from "@/lib/tenancy-permissions";
-import { cursorSchema, pullSchema, type TrustedDevice,type SyncMutation,type MutationResult } from "@/lib/offline/contracts";
+import { cursorSchema, maxOfflineRosterSize, pullSchema, rosterPullSchema, type TrustedDevice,type SyncMutation,type MutationResult } from "@/lib/offline/contracts";
 
 export function offlineSyncEnabled() {
   return process.env.OFFLINE_SYNC_ENABLED === "true";
@@ -77,6 +77,49 @@ export function revokeDevice(actor:Actor,id:string,requestId:string) {
     return {deviceId:id,revoked:true};
   });
 }
+
+export function offlineRosterClasses(actor: Actor) {
+  requireSync();
+  requireCapability(actor, "student-records");
+  return inScope(actor, async connection => {
+    const today = await schoolLocalDate(connection, actor);
+    const { rows } = await connection.query<{ id: string; label: string }>(
+      `select c.id, c.name || ' · ' || y.name as label
+       from school_admin.classes c
+       join school_admin.academic_years y on (y.school_id,y.campus_id,y.id)=(c.school_id,c.campus_id,c.year_id)
+       where $1::date between y.starts_on and y.ends_on
+       order by c.name,c.id limit 100`, [today],
+    );
+    return rows;
+  });
+}
+
+export function pullOfflineRoster(actor: Actor, deviceId: string, classId: string) {
+  requireSync();
+  requireCapability(actor, "student-records");
+  return inScope(actor, async connection => {
+    const device = await verifiedDevice(connection, actor, deviceId);
+    const today = await schoolLocalDate(connection, actor);
+    const { rows: [selected] } = await connection.query<{ label: string }>(
+      `select c.name || ' · ' || y.name as label
+       from school_admin.classes c
+       join school_admin.academic_years y on (y.school_id,y.campus_id,y.id)=(c.school_id,c.campus_id,c.year_id)
+       where c.id=$1 and $2::date between y.starts_on and y.ends_on`, [classId, today],
+    );
+    if (!selected) throw new HttpError(404, "ROSTER_UNAVAILABLE", "The requested class roster is unavailable.");
+    const { rows: students } = await connection.query(
+      `select distinct s.id,s.name,s.admission_no as "admissionNo"
+       from school_admin.enrollments e
+       join school_admin.students s on (s.school_id,s.campus_id,s.id)=(e.school_id,e.campus_id,e.student_id)
+       where e.class_id=$1 and e.effective_from<=$2::date and (e.effective_to is null or e.effective_to>=$2::date)
+         and s.status='active'
+       order by s.name,s.id limit $3`, [classId, today, maxOfflineRosterSize + 1],
+    );
+    if (students.length > maxOfflineRosterSize) throw new HttpError(422, "ROSTER_TOO_LARGE", "This class exceeds the offline roster limit.");
+    return rosterPullSchema.parse({ device, roster: { classId, label: selected.label, savedAt: Date.now(), students } });
+  });
+}
+
 export function pullChanges(actor:Actor,id:string,requested:string,snapshotAfter?:string) {
   requireSync();
   if(!cursorSchema.safeParse(requested).success) throw new HttpError(400,"INVALID_REQUEST","Invalid sync cursor.");

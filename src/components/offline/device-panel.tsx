@@ -1,13 +1,16 @@
 "use client";
 import { useState,type FormEvent } from "react";
-import { offlineCopy } from "@/lib/i18n/offline";
+import { offlineCopy,offlineRosterCopy } from "@/lib/i18n/offline";
 import type { Locale } from "@/lib/i18n/routing";
 import type { WorkspaceScope } from "@/lib/offline/contracts";
-import { enrollVault,unlockPartition,lockVault,pauseProjection,revokePartition,retryOfflineWork } from "@/lib/offline/store";
+import { enrollVault,unlockPartition,lockVault,pauseProjection,revokePartition,retryOfflineWork,saveOfflineRoster } from "@/lib/offline/store";
 import { useVault } from "./use-vault";
 
-export function DevicePanel({scope,locale,compact=false}:{scope:WorkspaceScope;locale:Locale;compact?:boolean}){
+export function DevicePanel({scope,locale,compact=false,rosterClasses=[]}:{
+  scope:WorkspaceScope;locale:Locale;compact?:boolean;rosterClasses?:{ id:string;label:string }[];
+}){
   const copy=offlineCopy[locale];
+  const rosterCopy=offlineRosterCopy[locale];
   const {exists,status,failed,refresh}=useVault(scope);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState(false);
@@ -24,6 +27,11 @@ export function DevicePanel({scope,locale,compact=false}:{scope:WorkspaceScope;l
     const passphrase=String(new FormData(form).get("passphrase")??"");
     form.reset();
     await run(()=>exists?unlockPartition(scope,passphrase):enrollVault(scope,passphrase),true);
+  }
+  function saveRoster(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    const classId = new FormData(event.currentTarget).get("classId");
+    if(typeof classId==="string" && classId)void run(()=>saveOfflineRoster(scope,classId));
   }
   if(compact&&!exists)return null;
   return <section className="admissions-flow" aria-label={copy.title}>
@@ -47,6 +55,18 @@ export function DevicePanel({scope,locale,compact=false}:{scope:WorkspaceScope;l
         <button onClick={()=>{lockVault(true);void refresh();}}>{copy.lock}</button>
       </div>}
       {!compact&&status.history.length>0&&<section aria-label={copy.history}><h2>{copy.history}</h2><ul className="admissions-list">{status.history.map(entry=><li key={entry.mutation.mutationId}><bdi>{entry.mutation.payload.title}</bdi> <span>{entry.state}</span></li>)}</ul></section>}
+      {rosterClasses.length>0&&<section className="admissions-flow" aria-label={rosterCopy.title}>
+        <h2>{rosterCopy.title}</h2>
+        {status.roster&&<p role="status">{rosterCopy.saved} <bdi>{status.roster.label}</bdi></p>}
+        <p>{rosterCopy.replace}</p>
+        <form className="admissions-controls" onSubmit={saveRoster}>
+          <label>{rosterCopy.chooseClass}<select name="classId" defaultValue={status.roster?.classId??""} required>
+            <option value="">{rosterCopy.selectClass}</option>
+            {rosterClasses.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}
+          </select></label>
+          <button type="submit" disabled={busy}>{rosterCopy.save}</button>
+        </form>
+      </section>}
     </>}
     {!compact&&exists&&<button disabled={busy} onClick={()=>void run(()=>revokePartition(scope))}>{copy.revoke}</button>}
     {!compact&&<div>

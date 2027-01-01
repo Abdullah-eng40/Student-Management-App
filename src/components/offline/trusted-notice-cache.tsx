@@ -7,11 +7,12 @@ import { unlocked } from "@/lib/offline/store";
 import { DevicePanel } from "./device-panel";
 import { useVault } from "./use-vault";
 import { OfflineDraft } from "./offline-draft";
+import { OfflineRoster } from "./roster";
 function subscribe(fn:()=>void){
   window.addEventListener("online",fn);window.addEventListener("offline",fn);
   return()=>{window.removeEventListener("online",fn);window.removeEventListener("offline",fn);};
 }
-export function TrustedNoticeCache({scope,locale}:{scope:WorkspaceScope;locale:Locale}){
+export function TrustedNoticeCache({scope,locale,showRoster=false}:{scope:WorkspaceScope;locale:Locale;showRoster?:boolean}){
   const online=useSyncExternalStore(subscribe,()=>navigator.onLine,()=>true);
   const {status,refresh}=useVault(scope);
   const [now,setNow]=useState<number|null>(null);
@@ -28,6 +29,7 @@ export function TrustedNoticeCache({scope,locale}:{scope:WorkspaceScope;locale:L
       <ul className="admissions-list">{status.notices.filter(n=>Date.parse(n.expiresAt)>now).map(n=><li key={n.id}>
         <h3><bdi>{n.title}</bdi></h3><p dir="auto">{n.description}</p>
       </li>)}</ul>
+      {showRoster&&status.roster&&<OfflineRoster roster={status.roster} locale={locale}/>}
     </>}
   </>;
 }

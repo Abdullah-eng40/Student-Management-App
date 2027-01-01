@@ -26,3 +26,18 @@ export const offlineCopy = {
     retry:"زیر التوا تبدیلیاں دوبارہ بھیجیں",history:"حالیہ تبدیلیاں",leaveWarning:"غیر ہم وقت تبدیلیاں اس جگہ مقفل رہیں گی۔ پھر بھی جائیں؟",storageWarning:"آف لائن ذخیرہ چیک نہیں ہو سکا۔ پھر بھی جائیں؟",
   },
 } as const;
+
+export const offlineRosterCopy = {
+  en: {
+    title: "Offline roster", chooseClass: "Class to save", selectClass: "Select a class",
+    save: "Save roster for offline use", saved: "Roster saved on this device.",
+    replace: "Saving a class replaces the roster previously saved on this device.",
+    stale: "Saved roster may be out of date.", savedAt: "Saved", search: "Search saved roster", empty: "No students match.",
+  },
+  ur: {
+    title: "آف لائن طلبہ کی فہرست", chooseClass: "محفوظ کرنے کے لیے جماعت", selectClass: "جماعت منتخب کریں",
+    save: "فہرست آف لائن استعمال کے لیے محفوظ کریں", saved: "فہرست اس آلے میں محفوظ ہو گئی۔",
+    replace: "جماعت محفوظ کرنے سے اس آلے پر پہلے سے محفوظ فہرست بدل جائے گی۔",
+    stale: "محفوظ فہرست پرانی ہو سکتی ہے۔", savedAt: "محفوظ کیا گیا", search: "محفوظ فہرست میں تلاش کریں", empty: "کوئی طالب علم نہیں ملا۔",
+  },
+} as const;

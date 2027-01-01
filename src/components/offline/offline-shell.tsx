@@ -20,7 +20,7 @@ export function OfflineShell({locale}:{locale:Locale}){
   return()=>{disposed=true;};
  },[online]);
  return online?<a href={`/${locale}/settings/sync`}>{offlineCopy[locale].title}</a>:<>
-   {scope?<TrustedNoticeCache scope={scope} locale={locale}/>:<p>{offlineCopy[locale].noticeUnlock}</p>}
+   {scope?<TrustedNoticeCache scope={scope} locale={locale} showRoster/>:<p>{offlineCopy[locale].noticeUnlock}</p>}
    {failed&&<p role="alert">{offlineCopy[locale].unavailable}</p>}
  </>;
 }
