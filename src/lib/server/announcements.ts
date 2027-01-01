@@ -94,7 +94,12 @@ export function noticeClassName(actor: Actor, id: string) {
 }
 
 export function writeNotice(actor: Actor, command: NoticeCommand, operationId: string, requestId: string) {
-  return inScope(actor, async connection => {
+  return inScope(actor, connection => writeNoticeInScope(connection,actor,command,operationId,requestId));
+}
+
+// Offline replay uses the same domain checks within its receipt transaction.
+export async function writeNoticeInScope(connection:PoolClient,actor:Actor,command:NoticeCommand,operationId:string,requestId:string) {
+    requireCapability(actor,"announcements");
     const current = command.action === "create" ? null : await findNotice(connection, command.noticeId, actor.campus_id);
     if (command.action === "publish" || command.action === "withdraw") requireApproval(actor);
     if (current?.audience === "school" && actor.role !== "owner") {
@@ -153,7 +158,6 @@ export function writeNotice(actor: Actor, command: NoticeCommand, operationId: s
       await audit(connection, actor, `notices.${command.action}`, updated.id, requestId, { status: updated.status });
       return updated;
     });
-  });
 }
 
 export function noticeRetentionDays() {
