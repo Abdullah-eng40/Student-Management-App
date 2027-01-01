@@ -10,6 +10,7 @@ const dataSchema=z.object({
   lastSeen:z.number().int(),
   lastSynced:z.number().int().nullable(),
   cursor:cursorSchema,
+  snapshotAfter:z.uuid().optional(),
   notices:z.array(noticeProjection),
   paused:z.boolean(),
   outbox:z.array(outboxEntrySchema).default([]),
@@ -125,7 +126,7 @@ async function withUnlocked<T>(workspace:WorkspaceScope,work:(row:VaultRow,key:C
 }
 export type VaultStatus={notices:CachedNotice[];lastSynced:number|null;expiresAt:number;paused:boolean;pending:number;history:OutboxEntry[]};
 function status(data:Projection):VaultStatus{
-  return {notices:data.notices.filter(n=>Date.parse(n.expiresAt)>Date.now()),lastSynced:data.lastSynced,
+  return {notices:data.snapshotAfter||!data.lastSynced?[]:data.notices.filter(n=>Date.parse(n.expiresAt)>Date.now()),lastSynced:data.lastSynced,
     expiresAt:data.device.lease.expiresAt,paused:data.paused,pending:pendingCount(data.outbox),history:data.outbox.slice(-100)};
 }
 export function readProjection(workspace:WorkspaceScope){
@@ -142,17 +143,20 @@ export function syncProjection(workspace:WorkspaceScope){
     // One bounded pull cycle. Persist each ordered page atomically before advancing.
     let next=data;
     for(let count=0;count<10;count++){
-      const page=pullSchema.parse(await api("/api/v1/sync/pull?deviceId="+row.scope.deviceId+"&cursor="+next.cursor));
+      const wasSnapshot=Boolean(next.snapshotAfter);
+      const page=pullSchema.parse(await api("/api/v1/sync/pull?deviceId="+row.scope.deviceId+"&cursor="+next.cursor+(next.snapshotAfter?"&snapshotAfter="+next.snapshotAfter:"")));
       if(epoch!==generation||!sameWorkspace(page.device.scope,workspace)||page.device.scope.deviceId!==row.scope.deviceId)throw new Error("Device scope changed.");
       verifyClock(page.device);
       const byId=new Map((page.reset?[]:next.notices).map(n=>[n.id,n]));
       for(const change of page.changes){if(change.notice)byId.set(change.entityId,change.notice);else byId.delete(change.entityId);}
       const now=Date.now();
-      next={...next,device:page.device,cursor:page.cursor,lastSeen:now,lastSynced:page.more?next.lastSynced:now,
+      const catchup=(page.reset||wasSnapshot)&&!page.more;
+      next={...next,device:page.device,cursor:page.cursor,snapshotAfter:page.snapshotAfter,lastSeen:now,
+        lastSynced:page.reset?null:page.more||catchup?next.lastSynced:now,
         notices:[...byId.values()].filter(n=>Date.parse(n.expiresAt)>now)};
       await save(row,key,next);
       if(epoch!==generation)throw new Error("Offline vault locked.");
-      if(!page.more)break;
+      if(!page.more&&!catchup)break;
     }
     const ready=eligible(next.outbox,Date.now());
     if(ready.length){
