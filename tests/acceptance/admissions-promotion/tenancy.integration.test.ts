@@ -123,7 +123,7 @@ test("campus overview aggregates only explicitly authorized owner scopes", async
   const owner = await api("owner-admin");
   const registrar = await api("registrar");
   const foreign = await api("other-school");
-  const multi = await api("owner");
+  const multi = await api("owner-overview");
   const route = "/api/v1/campuses/overview";
   await expectDenied(await (await api()).get(route), 401);
   await expectDenied(await registrar.get(route), 403);
