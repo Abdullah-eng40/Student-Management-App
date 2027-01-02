@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public, pg_catalog;
-select plan(24);
+select plan(33);
 
 select ok(not has_table_privilege('school_admin_runtime', 'school_admin.app_sessions', 'SELECT'),
   'runtime cannot read session hashes directly');
@@ -72,5 +72,22 @@ select is((select count(*) from school_admin.tenant_campus_overview(repeat('a',6
  'owner aggregate contains only explicitly authorized owner campus');
 select is((select id from school_admin.tenant_campus_overview(repeat('a',64))),
  (select campus_id from tenancy_seed), 'owner aggregate cannot disclose other campus or school');
+select ok(not has_function_privilege('school_admin_runtime','school_admin.start_session(uuid,text,integer)','EXECUTE'),
+ 'runtime cannot bypass verified login timestamp');
+select ok(not school_admin.begin_credential_change('80000000-0000-4000-8000-000000009999','80000000-0000-4000-8000-000000009998'),
+ 'identity without management membership cannot begin credential change');
+select ok(school_admin.begin_credential_change('80000000-0000-4000-8000-000000000097','80000000-0000-4000-8000-000000009998'),
+ 'credential change blocks access before provider password update');
+select is((select count(*) from school_admin.session_actor(repeat('b',64))),0::bigint,'all old sessions are revoked');
+select ok(not school_admin.start_verified_session('80000000-0000-4000-8000-000000000097',repeat('d',64),1,clock_timestamp()),
+ 'new verified login is denied during pending password change');
+select ok(not school_admin.begin_credential_change('80000000-0000-4000-8000-000000000097','80000000-0000-4000-8000-000000009997'),
+ 'concurrent credential change cannot replace the active barrier');
+select ok(school_admin.finish_credential_change('80000000-0000-4000-8000-000000000097','80000000-0000-4000-8000-000000009998'),
+ 'only matching credential change can clear barrier after success');
+select ok(not school_admin.start_verified_session('80000000-0000-4000-8000-000000000097',repeat('e',64),1,clock_timestamp()-interval '1 minute'),
+ 'a login authenticated before password reset cannot create a new session');
+select ok(school_admin.start_verified_session('80000000-0000-4000-8000-000000000097',repeat('f',64),1,clock_timestamp()),
+ 'post-reset verified login can start session');
 select * from finish();
 rollback;
