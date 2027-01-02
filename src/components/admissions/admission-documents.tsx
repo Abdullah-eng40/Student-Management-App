@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { admissionChunkBytes, admissionDocumentAccept, admissionDocumentMaxBytes } from "@/lib/admission-file-policy";
 import { noticeDocumentMaxBytes, noticeDocumentTypes } from "@/lib/notice-file-policy";
+import { NoticeFilePreview } from "@/components/announcements/notice-file-preview";
 import type { Locale } from "@/lib/i18n/routing";
 
 type DocumentInfo = { id: string; filename: string; mime: string; bytes: number };
@@ -103,6 +104,7 @@ function PrivateDocuments({ locale, target, documents, editable, configured }: D
       {documents.map(doc=><li key={doc.id}>
         <span><bdi>{doc.filename}</bdi> ({Math.ceil(doc.bytes/1024)} KiB)</span>
         <a className="admissions-link" href={`/api/v1/files/${doc.id}`} download aria-label={`${labels.download} ${doc.filename}`}>{labels.download}</a>
+        {notice && <NoticeFilePreview file={doc} locale={locale}/>}
       </li>)}
     </ul>}
     {editable && (configured ? <form className="admissions-flow" onSubmit={submit}>

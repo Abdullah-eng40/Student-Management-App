@@ -51,8 +51,26 @@ test("FR-COM-001 protects the notice workspace and excludes withdrawn and expire
     await expect(active.getByText(expires, { exact: true })).toBeVisible();
     await expect(active.getByText(remains, { exact: true })).toBeVisible();
 
+    // Hold a real completed journal response at the browser boundary. A response
+    // issued online can arrive at the sync runner after the device disconnects.
+    await page.evaluate(() => {
+      const fetchOriginal = window.fetch.bind(window);
+      window.fetch = async (...args) => {
+        const result = await fetchOriginal(...args);
+        if (String(args[0]).startsWith("/api/v1/sync/pull?")) {
+          window.fetch = fetchOriginal;
+          document.documentElement.dataset.testPullHeld = "true";
+          await new Promise<void>(resolve => window.addEventListener("test-release-pull", () => resolve(), { once:true }));
+        }
+        return result;
+      };
+      window.dispatchEvent(new Event("focus"));
+    });
+    await page.clock.runFor(30_000);
+    await expect(page.locator("html")).toHaveAttribute("data-test-pull-held", "true");
     await context.setOffline(true);
     await page.clock.fastForward(6 * oneMinute);
+    await page.evaluate(() => window.dispatchEvent(new Event("test-release-pull")));
     await expect(active.getByText(expires, { exact: true })).toHaveCount(0);
     await expect(active.getByText(withdrawn, { exact: true })).toHaveCount(0);
     await expect(active.getByText(remains, { exact: true })).toBeVisible();
