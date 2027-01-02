@@ -78,6 +78,22 @@ const storage = storageFixture(syntheticStorageKey);
 const syntheticCronSecret = randomBytes(32).toString("hex");
 const auth = createHttpServer(async (request, response) => {
   if (await storage.handle(request, response)) return;
+  if (request.method === "GET" && request.url?.startsWith("/auth/v1/admin/users/")) {
+    if (request.headers.apikey !== syntheticStorageKey || request.headers.authorization !== `Bearer ${syntheticStorageKey}`) {
+      response.writeHead(403).end(); return;
+    }
+    const id = request.url.split("/").at(-1);
+    if (id === "80000000-0000-4000-8000-000000000004") {
+      response.writeHead(503).end(); return;
+    }
+    if (id === "80000000-0000-4000-8000-000000000001" || id === "80000000-0000-4000-8000-000000000003") {
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        id: "80000000-0000-4000-8000-000000000001", is_anonymous: false,
+        email_confirmed_at: "2026-12-01T00:00:00Z",
+      })); return;
+    }
+    response.writeHead(404).end(); return;
+  }
   if (request.method !== "POST" || request.url !== "/auth/v1/token?grant_type=password" || request.headers.apikey !== syntheticAuthKey) {
     response.writeHead(403).end();
     return;
