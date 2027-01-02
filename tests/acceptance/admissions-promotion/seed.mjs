@@ -15,6 +15,7 @@ export async function seedAdmissions(db, stateDir) {
   try {
     // This connection belongs to the disposable cluster created by the acceptance runner.
     await db.query("truncate school_admin.schools cascade");
+    await db.query("truncate school_admin.auth_credential_changes");
     // Only isolated fixture tenants opt into the still-gated admissions workflows.
     await db.query("insert into school_admin.schools (id, name, admissions_enabled) values ($1,'Test School A',true), ($2,'Test School B',true)",
       [schoolId, campuses.b1.schoolId]);
