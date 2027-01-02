@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { verifyManagedAuthIdentity } from "@/lib/supabase/server";
 import { managedRoles, memberStatuses } from "@/lib/tenancy-permissions";
 import { audit } from "./admissions-data";
 import { conflict, missingRecord } from "./admissions-api";
@@ -75,6 +76,8 @@ export function changeMembership(actor: Actor, command: z.infer<typeof changeMem
 
 export function provisionMembership(actor: Actor, command: z.infer<typeof provisionMembershipCommand>, requestId: string) {
   return inScope(actor, async (connection) => {
+    if (actor.role !== "owner") throw new HttpError(403, "FORBIDDEN", "Membership provisioning requires a scoped owner.");
+    if (!await verifyManagedAuthIdentity(command.authUserId)) return missingRecord();
     const { rows: [membership] } = await connection.query<{ id: string; role: string; status: string }>(
       "select * from school_admin.provision_membership($1,$2,$3,$4)",
       [actor.session_hash, command.authUserId, command.role, command.label],
