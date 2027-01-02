@@ -1,5 +1,5 @@
 # Managed Auth email flow release checklist (tenancy-auth)
- 
+
 The user-facing account and owner invitation routes are opt-in, disabled by default (`AUTH_EMAIL_FLOWS_ENABLED=false`). Local acceptance uses a fake loopback provider. It is not proof of hosted email delivery, account access, or production readiness.
 
 ## Before a hosted rehearsal
