@@ -19,4 +19,4 @@ as $$
   order by c.name, c.id
 $$;
 revoke all on function school_admin.tenant_campus_overview(text) from public, anon, authenticated;
-grant execute on function school_admin.tenant_campus_overview(text) to school_admin_runtime;\n
+grant execute on function school_admin.tenant_campus_overview(text) to school_admin_runtime;
