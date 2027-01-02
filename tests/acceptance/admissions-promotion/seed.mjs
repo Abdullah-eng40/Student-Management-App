@@ -105,7 +105,7 @@ export async function seedAdmissions(db, stateDir) {
       values ($1,$2,$3,'owner','Test Scope Owner')`, [owner, campuses.a2.schoolId, campuses.a2.campusId]);
     await extraActor(db, stateDir, "owner-admin", "owner", campuses.a1);
     const overviewOwner = await extraActor(db, stateDir, "owner-overview", "owner", campuses.a1);
-    await db.query("insert into school_admin.memberships(auth_user_id,school_id,campus_id,role) values($1,$2,$3,'owner')",
+    await db.query("insert into school_admin.memberships(auth_user_id,school_id,campus_id,role,display_name) values($1,$2,$3,'owner','Test Overview Owner')",
       [overviewOwner,campuses.a2.schoolId,campuses.a2.campusId]);
     await extraActor(db, stateDir, "cashier", "cashier", campuses.a1);
     await extraActor(db, stateDir, "cashier-revocation", "cashier", campuses.a1);
