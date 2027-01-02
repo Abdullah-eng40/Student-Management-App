@@ -145,3 +145,24 @@ export function updateSchool(actor: Actor, input: z.infer<typeof schoolCommand>,
     return { id: actor.school_id, ...input };
   });
 }
+
+export function readCampusOverview(actor: Actor) {
+  if (actor.role !== "owner") throw new HttpError(403, "FORBIDDEN", "An owner scope is required.");
+  return inScope(actor, async (connection) => {
+    const { rows: campuses } = await connection.query<{
+      id: string; name: string; code: string; activeStudents: number; activeMembers: number;
+    }>(
+      'select id, name, code, active_students as "activeStudents", active_members as "activeMembers" from school_admin.tenant_campus_overview($1)',
+      [actor.session_hash],
+    );
+    return {
+      schoolId: actor.school_id,
+      admissionsEnabled: actor.admissions_enabled,
+      campuses,
+      totals: campuses.reduce((sum, campus) => ({
+        activeStudents: sum.activeStudents + campus.activeStudents,
+        activeMembers: sum.activeMembers + campus.activeMembers,
+      }), { activeStudents: 0, activeMembers: 0 }),
+    };
+  });
+}\n
