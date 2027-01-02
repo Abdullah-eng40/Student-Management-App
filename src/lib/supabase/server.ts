@@ -43,7 +43,7 @@ const admissionBucket = "school-admissions-private";
 export const noticeBucket = "school-notices-private";
 type PrivateBucket = typeof admissionBucket | typeof noticeBucket;
 
-function storageConfiguration() {
+function serviceConfiguration() {
   const auth = authConfiguration();
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!auth || !key) return null;
@@ -54,12 +54,37 @@ function storageConfiguration() {
   return { origin: auth.target.origin, headers };
 }
 
+const confirmedAuthIdentity = z.object({
+  id: z.uuid(),
+  is_anonymous: z.boolean().optional(),
+  email_confirmed_at: z.string().datetime({ offset: true }).nullable().optional(),
+  phone_confirmed_at: z.string().datetime({ offset: true }).nullable().optional(),
+});
+
+export async function verifyManagedAuthIdentity(id: string) {
+  const config = serviceConfiguration();
+  if (!config) throw new Error("Managed Auth identity verification unavailable.");
+  const response = await fetch(new URL(`/auth/v1/admin/users/${encodeURIComponent(id)}`, config.origin), {
+    headers: config.headers, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10_000),
+  });
+  if (response.status === 404) {
+    await response.body?.cancel();
+    return false;
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error("Managed Auth identity verification failed.");
+  }
+  const identity = confirmedAuthIdentity.safeParse(await response.json());
+  return identity.success && identity.data.id === id && !identity.data.is_anonymous &&
+    Boolean(identity.data.email_confirmed_at || identity.data.phone_confirmed_at);
+}
 export function privateAdmissionStorageConfigured() {
-  return Boolean(storageConfiguration());
+  return Boolean(serviceConfiguration());
 }
 
 async function admissionStorage(path: string, method: string, extra?: HeadersInit, body?: BodyInit) {
-  const config = storageConfiguration();
+  const config = serviceConfiguration();
   if (!config) throw new Error("Private document storage unavailable.");
   new Headers(extra).forEach((value, name) => config.headers.set(name, value));
   return fetch(new URL(path, config.origin), { method, body, headers: config.headers,
