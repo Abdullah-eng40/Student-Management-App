@@ -83,10 +83,10 @@ language plpgsql security definer set search_path = ''
 as $$
 declare identity uuid;
 begin
-  select m.auth_user_id into identity
+  select case when m.status in ('pending','suspended') then m.auth_user_id else null end into identity
   from school_admin.session_actor(p_hash) actor join school_admin.memberships m
     on m.school_id=actor.school_id and m.campus_id=actor.campus_id
-  where actor.role='owner' and m.id=p_member and m.role<>'owner' and m.status in ('pending','suspended')
+  where actor.role='owner' and m.id=p_member and m.role<>'owner'
   for update of m;
   return identity;
 end
