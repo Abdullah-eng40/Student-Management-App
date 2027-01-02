@@ -56,3 +56,14 @@ test("health and install assets are public and independent of locale", async ({ 
     expect(bytes.readUInt32BE(20)).toBe(height);
   }
 });
+
+test("managed Auth email workflows remain closed without release configuration", async ({ page, request }) => {
+  await page.goto("/en/login");
+  await expect(page.getByRole("link", { name: "Reset or set password" })).toHaveCount(0);
+  expect((await request.get("/en/account")).status()).toBe(404);
+  const response = await request.post("/api/v1/auth/recovery", {
+    headers: { Origin: "http://localhost:3000" },
+    form: { locale: "en", email: "synthetic@example.test" },
+  });
+  expect(response.status()).toBe(404);
+});
