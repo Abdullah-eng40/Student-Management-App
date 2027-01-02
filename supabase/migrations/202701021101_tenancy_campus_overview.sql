@@ -18,5 +18,15 @@ as $$
   where actor.role = 'owner'
   order by c.name, c.id
 $$;
-revoke all on function school_admin.tenant_campus_overview(text) from public, anon, authenticated;
+revoke all on function school_admin.tenant_campus_overview(text) from public;
+do $$
+begin
+  if exists(select 1 from pg_catalog.pg_roles where rolname='anon') then
+    revoke all on function school_admin.tenant_campus_overview(text) from anon;
+  end if;
+  if exists(select 1 from pg_catalog.pg_roles where rolname='authenticated') then
+    revoke all on function school_admin.tenant_campus_overview(text) from authenticated;
+  end if;
+end
+$$;
 grant execute on function school_admin.tenant_campus_overview(text) to school_admin_runtime;
