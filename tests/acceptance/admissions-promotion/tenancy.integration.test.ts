@@ -108,6 +108,11 @@ test("a scoped owner can provision an existing Auth identity as pending without 
   const approver = await api("approver");
   const newIdentity = { action: "provision", authUserId: "80000000-0000-4000-8000-000000000001", role: "cashier", label: "Synthetic Cashier" };
   await expectDenied(await approver.post(memberships, { data: newIdentity }), 403);
+  const membershipList = await data(await owner.get(memberships));
+  await expectDenied(await owner.post(memberships, { data: { ...newIdentity, authUserId: "80000000-0000-4000-8000-000000000002" } }), 404);
+  await expectDenied(await owner.post(memberships, { data: { ...newIdentity, authUserId: "80000000-0000-4000-8000-000000000003" } }), 404);
+  await expectDenied(await owner.post(memberships, { data: { ...newIdentity, authUserId: "80000000-0000-4000-8000-000000000004" } }), 503);
+  expect(await data(await owner.get(memberships))).toEqual(membershipList);
   const created = record(await data(await owner.post(memberships, { data: newIdentity })));
   expect(created).toMatchObject({ id: expect.any(String), role: "cashier", status: "pending" });
   expect(await data(await owner.post(memberships, { data: { ...newIdentity, role: "registrar" } }))).toEqual(created);
