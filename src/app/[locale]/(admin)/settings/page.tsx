@@ -2,7 +2,7 @@ import Link from "next/link";
 import { SettingsForm } from "@/components/tenancy/settings-form";
 import { readLocale, type LocaleProps } from "@/lib/i18n/locale-params";
 import { requirePageActor } from "@/lib/server/session";
-import { describeSession, listCampuses, readSchool } from "@/lib/server/tenancy";
+import { describeSession, listCampuses, readSchool, readCampusOverview } from "@/lib/server/tenancy";
 import { permits } from "@/lib/tenancy-permissions";
 import { offlineSyncEnabled,workspaceScope } from "@/lib/server/offline-sync";
 import { offlineCopy } from "@/lib/i18n/offline";
@@ -12,6 +12,14 @@ export default async function SettingsPage({ params }: LocaleProps) {
   const actor = await requirePageActor(locale, "session");
   const [session, school, campuses] = await Promise.all([describeSession(actor), readSchool(actor), listCampuses(actor)]);
   const owner = permits(actor.role, "tenant:manage");
+  const overview = owner ? await readCampusOverview(actor) : null;
+  const labels = locale === "ur" ? {
+    overview: "مجاز کیمپس کا جائزہ", students: "فعال طلبہ", members: "فعال ارکان",
+    admissions: "داخلے", enabled: "دستیاب", disabled: "دستیاب نہیں", total: "کل",
+  } : {
+    overview: "Authorized campus overview", students: "Active students", members: "Active members",
+    admissions: "Admissions", enabled: "Available", disabled: "Unavailable", total: "Total",
+  };
   const current = session.scopes.find((scope) => scope.campusId === actor.campus_id && scope.schoolId === actor.school_id);
   return (
     <section className="admissions-flow" lang="en">
@@ -65,6 +73,21 @@ export default async function SettingsPage({ params }: LocaleProps) {
           <label>Campus contact <input name="contact" maxLength={200} /></label>
         </SettingsForm>}
       </section>
+      {overview && (
+        <section className="admissions-flow" aria-labelledby="tenant-overview" lang={locale}>
+          <h2 id="tenant-overview">{labels.overview}</h2>
+          <p>{labels.admissions}: {overview.admissionsEnabled ? labels.enabled : labels.disabled}</p>
+          <ul className="admissions-list">
+            {overview.campuses.map((campus) => (
+              <li key={campus.id}>
+                <h3>{campus.name}</h3>
+                <p>{labels.students}: {campus.activeStudents} · {labels.members}: {campus.activeMembers}</p>
+              </li>
+            ))}
+          </ul>
+          <p>{labels.total}: {labels.students}: {overview.totals.activeStudents} · {labels.members}: {overview.totals.activeMembers}</p>
+        </section>
+      )}
       {owner && <Link className="admissions-link" href={`/${locale}/settings/roles`}>Manage campus roles</Link>}
       {actor.admissions_enabled && permits(actor.role, "admissions") &&
         <Link className="admissions-link" href={`/${locale}/admissions`}>Admissions</Link>}

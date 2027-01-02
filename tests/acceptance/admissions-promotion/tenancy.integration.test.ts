@@ -108,8 +108,36 @@ test("a scoped owner can provision an existing Auth identity as pending without 
   const approver = await api("approver");
   const newIdentity = { action: "provision", authUserId: "80000000-0000-4000-8000-000000000001", role: "cashier", label: "Synthetic Cashier" };
   await expectDenied(await approver.post(memberships, { data: newIdentity }), 403);
+  const membershipList = await data(await owner.get(memberships));
+  await expectDenied(await owner.post(memberships, { data: { ...newIdentity, authUserId: "80000000-0000-4000-8000-000000000009" } }), 404);
+  await expectDenied(await owner.post(memberships, { data: { ...newIdentity, authUserId: "80000000-0000-4000-8000-000000000003" } }), 404);
+  await expectDenied(await owner.post(memberships, { data: { ...newIdentity, authUserId: "80000000-0000-4000-8000-000000000004" } }), 503);
+  expect(await data(await owner.get(memberships))).toEqual(membershipList);
   const created = record(await data(await owner.post(memberships, { data: newIdentity })));
   expect(created).toMatchObject({ id: expect.any(String), role: "cashier", status: "pending" });
   expect(await data(await owner.post(memberships, { data: { ...newIdentity, role: "registrar" } }))).toEqual(created);
   await expectDenied(await owner.post(memberships, { data: { ...newIdentity, role: "owner" } }), 400);
+});
+
+test("campus overview aggregates only explicitly authorized owner scopes", async () => {
+  const owner = await api("owner-admin");
+  const registrar = await api("registrar");
+  const foreign = await api("other-school");
+  const multi = await api("owner-overview");
+  const route = "/api/v1/campuses/overview";
+  await expectDenied(await (await api()).get(route), 401);
+  await expectDenied(await registrar.get(route), 403);
+  await expectDenied(await foreign.get(route), 403);
+  const single = record(await data(await owner.get(route)));
+  expect(single).toMatchObject({ schoolId: campuses.a1.schoolId, admissionsEnabled: true });
+  expect(single.campuses).toEqual([expect.objectContaining({
+    id: campuses.a1.campusId, activeStudents: expect.any(Number), activeMembers: expect.any(Number),
+  })]);
+  const overview = record(await data(await multi.get(route, { params: { schoolId: campuses.b1.schoolId } })));
+  expect(overview.schoolId).toBe(campuses.a1.schoolId);
+  expect(overview.campuses).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: campuses.a1.campusId }),
+    expect.objectContaining({ id: campuses.a2.campusId }),
+  ]));
+  expect(overview.campuses).toHaveLength(2);
 });

@@ -34,3 +34,19 @@ test("authorized settings can switch campus and unreleased admissions stay hidde
     await gated.close();
   }
 });
+
+test("owner settings shows an authorized campus overview, not other schools", async ({ browser }) => {
+  const owner = await browser.newContext({ baseURL: origin, storageState: sessionState("owner-overview") });
+  try {
+    const page = await owner.newPage();
+    await page.goto("/en/settings");
+    const overview = page.getByRole("region", { name: "Authorized campus overview" });
+    await expect(overview).toBeVisible();
+    await expect(overview).toContainText("a1");
+    await expect(overview).toContainText("a2");
+    await expect(overview).not.toContainText("Test School B");
+    await expect(overview).toContainText("Admissions");
+  } finally {
+    await owner.close();
+  }
+});

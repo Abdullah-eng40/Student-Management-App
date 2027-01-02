@@ -1,3 +1,4 @@
+import { authEmailFlowsEnabled } from "@/lib/supabase/server";
 import Link from "next/link";
 import { SettingsForm } from "@/components/tenancy/settings-form";
 import { readLocale, type LocaleProps } from "@/lib/i18n/locale-params";
@@ -34,6 +35,20 @@ export default async function RolesPage({ params }: LocaleProps) {
           </li>
         ))}
       </ul>
+      {authEmailFlowsEnabled() && (
+        <section className="admissions-flow" aria-labelledby="invite-member" lang={locale}>
+          <h2 id="invite-member">{locale === "ur" ? "عملے کو دعوت دیں" : "Invite staff"}</h2>
+          <p>{locale === "ur" ? "تصدیق کے بعد منتظم رسائی فعال کرے گا۔" : "Membership stays pending until the invited identity is verified and an owner activates it."}</p>
+          <SettingsForm endpoint="/api/v1/memberships" action="invite" label={locale === "ur" ? "دعوت بھیجیں" : "Send invitation"}>
+            <label>{locale === "ur" ? "ای میل" : "Email"} <input name="email" type="email" maxLength={254} required /></label>
+            <label>{locale === "ur" ? "عملے کا نام" : "Staff name"} <input name="label" maxLength={120} required /></label>
+            <label>{locale === "ur" ? "کردار" : "Role"} <select name="role" defaultValue="" required>
+              <option value="">{locale === "ur" ? "کردار منتخب کریں" : "Choose a role"}</option>
+              {managedRoles.map((role) => <option key={role} value={role}>{label(role)}</option>)}
+            </select></label>
+          </SettingsForm>
+        </section>
+      )}
       <section className="admissions-flow" aria-labelledby="provision-member">
         <h2 id="provision-member">Provision an existing Auth user</h2>
         <SettingsForm endpoint="/api/v1/memberships" action="provision" label="Create pending membership">

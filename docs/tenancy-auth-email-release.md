@@ -1,0 +1,17 @@
+# Managed Auth email flow release checklist (tenancy-auth)
+
+The user-facing account and owner invitation routes are opt-in, disabled by default (`AUTH_EMAIL_FLOWS_ENABLED=false`). Local acceptance uses a fake loopback provider. It is not proof of hosted email delivery, account access, or production readiness.
+
+## Before a hosted rehearsal
+
+- Use a protected, isolated development project and a stable HTTPS APP_ORIGIN. Disable public self-registration. The first owner is provisioned through the protected database operator workflow; ordinary owners never grant the owner role through invitations.
+- Configure Supabase Auth Invite user and Reset password email templates to include the provider-generated `{{ .Token }}` code, not `{{ .ConfirmationURL }}` or token-bearing links. Link to the same stable app's locale-relative account page, e.g. `https://<approved-host>/en/account`, with no credentials or code in the URL. The user manually enters the email, code and correct purpose (Invitation or Recovery). A passive GET must not consume the code. The provider controls OTP expiry, delivery rate limits and password security policy.
+- Provider documentation: [Email templates and prefetching](https://supabase.com/docs/guides/auth/auth-email-templates), [password-based Auth](https://supabase.com/docs/guides/auth/passwords), [verification](https://supabase.com/docs/reference/javascript/auth-verifyotp). Template editing and actual delivery depend on approved provider configuration; do not enable the flag until these are verified. No external sender is configured by this code.
+- Using synthetic recipients only, verify the actual invite email and recovery code in an authorized isolated inbox. Complete setup from a fresh browser on the stable origin. An invited user cannot sign in before a scoped owner activates the verified membership. Check the new password, old password denial, old session revocation, code replay denial, generic unknown-account recovery response, unauthorized role/scope denial and absence of provider credentials/tokens in responses and browser bundles.
+- Verify real service key and restricted PostgreSQL setup, Auth rate limits, strict grants, and hosted session/logout behavior. Keep release gates open for unverified integrations and device acceptance.
+
+## Ambiguous password update
+
+The server commits a credential-change barrier and revokes all of the verified identity's app sessions before calling the provider password update. It clears the barrier only after a successful provider response for the same identity. Login requests authenticate against a database-issued start timestamp, preventing an in-flight login with an old password from creating a new session after recovery. Any crash or ambiguous provider failure intentionally leaves the identity blocked. Do not retry blindly, clear the flag by hand, or infer a successful update from a provider timeout. The authorized operator should reconcile the provider outcome in the isolated environment, document the incident, verify a fresh permitted password change and confirm revoked app sessions before any barrier recovery. A production operator recovery procedure and audit evidence are separate release checks.
+
+Offline devices cannot receive revocation while disconnected; they remain subject to the existing trusted-device lease and server-side reauthorization on reconnect. No privileged offline password or membership mutation is allowed.

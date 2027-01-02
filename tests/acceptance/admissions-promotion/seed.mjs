@@ -15,6 +15,7 @@ export async function seedAdmissions(db, stateDir) {
   try {
     // This connection belongs to the disposable cluster created by the acceptance runner.
     await db.query("truncate school_admin.schools cascade");
+    await db.query("truncate school_admin.auth_credential_changes");
     // Only isolated fixture tenants opt into the still-gated admissions workflows.
     await db.query("insert into school_admin.schools (id, name, admissions_enabled) values ($1,'Test School A',true), ($2,'Test School B',true)",
       [schoolId, campuses.b1.schoolId]);
@@ -104,7 +105,11 @@ export async function seedAdmissions(db, stateDir) {
     await db.query(`insert into school_admin.memberships (auth_user_id, school_id, campus_id, role, display_name)
       values ($1,$2,$3,'owner','Test Scope Owner')`, [owner, campuses.a2.schoolId, campuses.a2.campusId]);
     await extraActor(db, stateDir, "owner-admin", "owner", campuses.a1);
+    const overviewOwner = await extraActor(db, stateDir, "owner-overview", "owner", campuses.a1);
+    await db.query("insert into school_admin.memberships(auth_user_id,school_id,campus_id,role,display_name) values($1,$2,$3,'owner','Test Overview Owner')",
+      [overviewOwner,campuses.a2.schoolId,campuses.a2.campusId]);
     await extraActor(db, stateDir, "cashier", "cashier", campuses.a1);
+    await extraActor(db, stateDir, "recovery", "cashier", campuses.a1, "80000000-0000-4000-8000-000000000010");
     await extraActor(db, stateDir, "cashier-revocation", "cashier", campuses.a1);
     await extraActor(db, stateDir, "gated", "approver", { schoolId: gatedSchool, campusId: gatedCampus });
     const expired = await extraActor(db, stateDir, "expired", "registrar", campuses.a1);
@@ -117,8 +122,8 @@ export async function seedAdmissions(db, stateDir) {
   }
 }
 
-async function extraActor(db, stateDir, label, role, scope) {
-  const userId = randomUUID();
+async function extraActor(db, stateDir, label, role, scope, userId = randomUUID()) {
+
   await db.query("insert into school_admin.memberships (auth_user_id, school_id, campus_id, role) values ($1,$2,$3,$4)",
     [userId, scope.schoolId, scope.campusId, role]);
   await stateFor(db, stateDir, userId, label);
