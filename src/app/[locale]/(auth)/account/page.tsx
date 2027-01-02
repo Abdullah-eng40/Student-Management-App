@@ -6,9 +6,11 @@ import { authEmailFlowsEnabled } from "@/lib/supabase/server";
 export default async function AccountPage({ params, searchParams }: LocaleProps & {
   searchParams: Promise<{ failed?: string; sent?: string; unavailable?: string }>;
 }) {
-  if (!authEmailFlowsEnabled()) notFound();
   const locale = await readLocale(params);
   const status = await searchParams;
+  // Read request state before evaluating the runtime release gate; never prerender
+  // an account route according to a different build-time provider configuration.
+  if (!authEmailFlowsEnabled()) notFound();
   const t = locale === "ur" ? {
     title: "پاس ورڈ ترتیب دیں", back: "سائن ان", request: "ریکوری کوڈ حاصل کریں", email: "ای میل",
     send: "ریکوری کوڈ بھیجیں", sent: "اگر اکاؤنٹ موجود ہے تو ریکوری کوڈ کے لیے ای میل دیکھیں۔",
