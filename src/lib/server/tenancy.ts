@@ -165,4 +165,4 @@ export function readCampusOverview(actor: Actor) {
       }), { activeStudents: 0, activeMembers: 0 }),
     };
   });
-}\n
+}
