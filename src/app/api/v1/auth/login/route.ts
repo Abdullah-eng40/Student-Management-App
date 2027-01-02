@@ -25,6 +25,12 @@ export async function POST(request: Request) {
     const input = credentials.safeParse({ email: fields.get("email"), password: fields.get("password") });
     if (!signInConfigured()) return send("login?unavailable=1");
     if (!input.success) return send("login?failed=1");
+    // Use the database clock before provider authentication. A concurrent credential
+    // change fences this login even if the provider accepted the older password.
+    const { rows: [attempt] } = await (await database()).query<{ started: string }>(
+      "select clock_timestamp()::text as started",
+    );
+    if (!attempt) return send("login?unavailable=1");
     const identity = await authenticatePassword(input.data.email, input.data.password);
     if (!identity) return send("login?failed=1");
 
@@ -36,7 +42,7 @@ export async function POST(request: Request) {
     try {
       await connection.query("begin");
       const { rows: [result] } = await connection.query<{ created: boolean }>(
-        "select school_admin.start_session($1, $2, $3) as created", [identity, hashSession(token), duration],
+        "select school_admin.start_verified_session($1, $2, $3, $4) as created", [identity, hashSession(token), duration, attempt.started],
       );
       if (!result?.created) {
         await connection.query("rollback");
