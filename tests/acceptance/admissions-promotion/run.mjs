@@ -156,7 +156,7 @@ try {
   const assets = join(root, ".next/static");
   for (const asset of (await readdir(assets, { recursive: true })).filter((name) => name.endsWith(".js"))) {
     const source = await readFile(join(assets, asset), "utf8");
-    assert.ok(!source.includes(syntheticAuthKey) && !source.includes(syntheticStorageKey) && !source.includes(syntheticCronSecret) && !source.includes("/auth/v1/token") && !source.includes("/storage/v1/object/authenticated/"), "Provider credentials and calls must stay server-side.");
+    assert.ok(!source.includes(syntheticAuthKey) && !source.includes(syntheticStorageKey) && !source.includes(syntheticCronSecret) && !source.includes("/auth/v1/token") && !source.includes("/auth/v1/admin/users/") && !source.includes("/storage/v1/object/authenticated/"), "Provider credentials and calls must stay server-side.");
   }
   console.log("Tenancy build: synthetic Auth key and provider password endpoint are absent from browser scripts.");
 
