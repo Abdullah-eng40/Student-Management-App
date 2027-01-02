@@ -118,3 +118,26 @@ test("a scoped owner can provision an existing Auth identity as pending without 
   expect(await data(await owner.post(memberships, { data: { ...newIdentity, role: "registrar" } }))).toEqual(created);
   await expectDenied(await owner.post(memberships, { data: { ...newIdentity, role: "owner" } }), 400);
 });
+
+test("campus overview aggregates only explicitly authorized owner scopes", async () => {
+  const owner = await api("owner-admin");
+  const registrar = await api("registrar");
+  const foreign = await api("other-school");
+  const multi = await api("owner");
+  const route = "/api/v1/campuses/overview";
+  await expectDenied(await (await api()).get(route), 401);
+  await expectDenied(await registrar.get(route), 403);
+  await expectDenied(await foreign.get(route), 403);
+  const single = record(await data(await owner.get(route)));
+  expect(single).toMatchObject({ schoolId: campuses.a1.schoolId, admissionsEnabled: true });
+  expect(single.campuses).toEqual([expect.objectContaining({
+    id: campuses.a1.campusId, activeStudents: expect.any(Number), activeMembers: expect.any(Number),
+  })]);
+  const overview = record(await data(await multi.get(route, { params: { schoolId: campuses.b1.schoolId } })));
+  expect(overview.schoolId).toBe(campuses.a1.schoolId);
+  expect(overview.campuses).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: campuses.a1.campusId }),
+    expect.objectContaining({ id: campuses.a2.campusId }),
+  ]));
+  expect(overview.campuses).toHaveLength(2);
+});
