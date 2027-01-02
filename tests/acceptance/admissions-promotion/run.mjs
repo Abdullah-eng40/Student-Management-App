@@ -14,6 +14,7 @@ import { origin, syntheticLogin } from "./fixtures.ts";
 import { seedAdmissions } from "./seed.mjs";
 import { verifyProvisioning, verifyRuntimeGrants } from "./tenancy-db.mjs";
 import { storageFixture } from "./storage-fixture.mjs";
+import { authEmailFixture } from "./auth-email-fixture.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const options = process.argv.slice(2);
@@ -75,9 +76,11 @@ const db = new Client({ host: "127.0.0.1", port: adminPort, database: "postgres"
 const syntheticAuthKey = randomBytes(32).toString("hex");
 const syntheticStorageKey = randomBytes(32).toString("hex");
 const storage = storageFixture(syntheticStorageKey);
+const emailAuth = authEmailFixture(syntheticAuthKey, syntheticStorageKey);
 const syntheticCronSecret = randomBytes(32).toString("hex");
 const auth = createHttpServer(async (request, response) => {
   if (await storage.handle(request, response)) return;
+  if (await emailAuth.handle(request, response)) return;
   if (request.method === "GET" && request.url?.startsWith("/auth/v1/admin/users/")) {
     if (request.headers.apikey !== syntheticStorageKey || request.headers.authorization !== `Bearer ${syntheticStorageKey}`) {
       response.writeHead(403).end(); return;
@@ -110,12 +113,13 @@ const auth = createHttpServer(async (request, response) => {
       chunks.push(chunk);
     }
     const credentials = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    if (credentials?.email !== syntheticLogin.email || credentials?.password !== syntheticLogin.password) {
+    const fixtureIdentity = emailAuth.login(credentials?.email, credentials?.password);
+    if (!fixtureIdentity && (credentials?.email !== syntheticLogin.email || credentials?.password !== syntheticLogin.password)) {
       response.writeHead(401).end();
       return;
     }
     response.writeHead(200, { "Content-Type": "application/json" });
-    response.end(JSON.stringify({ user: { id: syntheticLogin.id, is_anonymous: false } }));
+    response.end(JSON.stringify({ user: { id: fixtureIdentity ?? syntheticLogin.id, is_anonymous: false } }));
   } catch {
     response.writeHead(400).end();
   }
@@ -145,6 +149,7 @@ try {
     DATABASE_URL_RUNTIME: `postgresql://admissions_test:${runtimePassword}@127.0.0.1:${adminPort}/postgres`,
     SUPABASE_URL: `http://127.0.0.1:${auth.address().port}`, SUPABASE_AUTH_KEY: syntheticAuthKey, SUPABASE_SERVICE_ROLE_KEY: syntheticStorageKey,
     CRON_SECRET: syntheticCronSecret,
+    AUTH_EMAIL_FLOWS_ENABLED: "true",
     ANNOUNCEMENTS_ENABLED: suite === "announcements" ? "true" : "false",
     OFFLINE_SYNC_ENABLED: suite === "announcements" ? "true" : "false",
     OFFLINE_LEASE_HOURS: "24",
@@ -163,6 +168,7 @@ try {
   const exitCodes = [];
   if (mode !== "browser") {
     storage.reset();
+    emailAuth.reset();
     await seedAdmissions(db, states);
     await verifyRuntimeGrants(testEnv.DATABASE_URL_RUNTIME);
     const web = start("node_modules/next/dist/bin/next", ["start", "--hostname", "127.0.0.1", "--port", "3100"], testEnv);
@@ -178,6 +184,7 @@ try {
   }
   if (mode !== "api") {
     storage.reset();
+    emailAuth.reset();
     await seedAdmissions(db, states);
     exitCodes.push(await start("node_modules/@playwright/test/cli.js", [
       "test", "--config", `${configuration}/playwright.config.ts`,
