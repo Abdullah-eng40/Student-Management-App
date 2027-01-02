@@ -36,7 +36,7 @@ test("an invited user sets a password and can sign in only after scoped owner ac
     await invite.getByRole("combobox").selectOption("cashier");
     await invite.getByRole("button", { name: "Send invitation" }).click();
     const staff = admin.getByRole("listitem").filter({ has: admin.getByRole("heading", { name: "Synthetic Invited Staff" }) });
-    await expect(staff).toContainText("pending");
+    await expect(staff.getByText(/^cashier \u00b7 pending$/)).toBeVisible();
     const page = await recipient.newPage();
     await page.goto("/en/account");
     const setup = page.getByRole("region", { name: "Set password" });
@@ -53,7 +53,8 @@ test("an invited user sets a password and can sign in only after scoped owner ac
     await expect(page).toHaveURL(/\/login\?failed=1$/);
     await staff.getByRole("combobox").nth(1).selectOption("active");
     await staff.getByRole("button", { name: "Save role for Synthetic Invited Staff" }).click();
-    await expect(staff).toContainText("active");
+    // Wait for the server-rendered membership, not the select option (which always contains "active").
+    await expect(staff.getByText(/^cashier \u00b7 active$/)).toBeVisible();
     await page.getByLabel("Email").fill("invited@example.test");
     await page.getByLabel("Password").fill("synthetic-new-password");
     await page.getByRole("button", { name: "Sign in" }).click();
