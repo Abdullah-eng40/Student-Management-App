@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public, pg_catalog;
-select plan(10);
+select plan(20);
 
 select ok(not has_table_privilege('school_admin_runtime', 'school_admin.app_sessions', 'SELECT'),
   'runtime cannot read session hashes directly');
@@ -31,5 +31,37 @@ select is((
 select is((select admissions_enabled from school_admin.schools s join tenancy_seed t on s.id = t.school_id),
   false, 'new schools start with the admissions release gate closed');
 
+
+-- Use verified synthetic actor sessions; no host Auth or real records.
+create temporary table tenancy_other as
+ select * from school_admin.provision_school('80000000-0000-4000-8000-000000000098',
+   'synthetic-pgtap-other', 'Other School', 'MAIN', 'Main Campus');
+select ok(school_admin.start_session('80000000-0000-4000-8000-000000000099', repeat('a',64), 1),
+ 'authorized owner receives a scoped session');
+select is(school_admin.archive_campus(repeat('a',64),(select campus_id from tenancy_seed)),
+ 'conflict', 'default campus cannot be archived');
+select is(school_admin.archive_campus(repeat('a',64),(select campus_id from tenancy_other)),
+ 'missing', 'foreign campus cannot be archived');
+create temporary table tenancy_branch as select school_admin.create_campus(repeat('a',64),'LAB','Lab',null) as id;
+insert into school_admin.memberships(auth_user_id,school_id,campus_id,role,status,active)
+ select '80000000-0000-4000-8000-000000000097', t.school_id, b.id, 'cashier','pending',false
+ from tenancy_seed t cross join tenancy_branch b;
+select is(school_admin.archive_campus(repeat('a',64),(select id from tenancy_branch)),
+ 'conflict', 'pending membership prevents campus archival');
+update school_admin.memberships set status='active',active=true where auth_user_id='80000000-0000-4000-8000-000000000097';
+select ok(school_admin.start_session('80000000-0000-4000-8000-000000000097', repeat('b',64), 1),
+ 'cashier receives a session only after activation');
+select is((select count(*) from school_admin.tenant_campuses(repeat('b',64))),1::bigint,
+ 'cashier cannot see another campus in the same school');
+select is(school_admin.archive_campus(repeat('b',64),(select id from tenancy_branch)),
+ 'forbidden','cashier cannot archive own campus');
+select is((select count(*) from school_admin.tenant_memberships(repeat('b',64))),0::bigint,
+ 'cashier cannot read role administration records');
+select ok(not has_function_privilege('authenticated','school_admin.provision_membership(text,uuid,text,text)','EXECUTE')
+ and not has_function_privilege('anon','school_admin.archive_campus(text,uuid)','EXECUTE'),
+ 'direct Data API cannot provision or archive');
+select ok(not school_admin.rotate_session(repeat('b',64),repeat('c',64),
+ (select school_id from tenancy_other),(select campus_id from tenancy_other)),
+ 'cashier session cannot be switched to another school');
 select * from finish();
 rollback;
