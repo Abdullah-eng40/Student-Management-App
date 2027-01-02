@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public, pg_catalog;
-select plan(20);
+select plan(24);
 
 select ok(not has_table_privilege('school_admin_runtime', 'school_admin.app_sessions', 'SELECT'),
   'runtime cannot read session hashes directly');
@@ -63,5 +63,14 @@ select ok(not has_function_privilege('authenticated','school_admin.provision_mem
 select ok(not school_admin.rotate_session(repeat('b',64),repeat('c',64),
  (select school_id from tenancy_other),(select campus_id from tenancy_other)),
  'cashier session cannot be switched to another school');
+select ok(not has_function_privilege('anon','school_admin.tenant_campus_overview(text)','EXECUTE')
+ and not has_function_privilege('authenticated','school_admin.tenant_campus_overview(text)','EXECUTE'),
+ 'direct Data API cannot read owner campus aggregates');
+select is((select count(*) from school_admin.tenant_campus_overview(repeat('b',64))),0::bigint,
+ 'cashier cannot read aggregate campus counts');
+select is((select count(*) from school_admin.tenant_campus_overview(repeat('a',64))),1::bigint,
+ 'owner aggregate contains only explicitly authorized owner campus');
+select is((select id from school_admin.tenant_campus_overview(repeat('a',64))),
+ (select campus_id from tenancy_seed), 'owner aggregate cannot disclose other campus or school');
 select * from finish();
 rollback;
