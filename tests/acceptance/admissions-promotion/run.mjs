@@ -12,14 +12,15 @@ import EmbeddedPostgres from "embedded-postgres";
 import { Client } from "pg";
 import { origin, syntheticLogin } from "./fixtures.ts";
 import { seedAdmissions } from "./seed.mjs";
+import { seedCatalog } from "../classes-calendar-staff/seed.mjs";
 import { verifyProvisioning, verifyRuntimeGrants } from "./tenancy-db.mjs";
 import { storageFixture } from "./storage-fixture.mjs";
 import { authEmailFixture } from "./auth-email-fixture.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const options = process.argv.slice(2);
-const suite = options[0] === "--announcements" ? "announcements" : "admissions-promotion";
-if (suite === "announcements") options.shift();
+const suite = options[0] === "--classes" ? "classes-calendar-staff" : options[0] === "--announcements" ? "announcements" : "admissions-promotion";
+if (suite !== "admissions-promotion") options.shift();
 const mode = options[0] ?? "all";
 if (options.length > 1 || !["all", "api", "browser"].includes(mode)) throw new Error("Choose all, api or browser.");
 const configuration = `tests/acceptance/${suite}`;
@@ -170,6 +171,7 @@ try {
     storage.reset();
     emailAuth.reset();
     await seedAdmissions(db, states);
+    if (suite === "classes-calendar-staff") await seedCatalog(db, states);
     await verifyRuntimeGrants(testEnv.DATABASE_URL_RUNTIME);
     const web = start("node_modules/next/dist/bin/next", ["start", "--hostname", "127.0.0.1", "--port", "3100"], testEnv);
     try {
@@ -186,6 +188,7 @@ try {
     storage.reset();
     emailAuth.reset();
     await seedAdmissions(db, states);
+    if (suite === "classes-calendar-staff") await seedCatalog(db, states);
     exitCodes.push(await start("node_modules/@playwright/test/cli.js", [
       "test", "--config", `${configuration}/playwright.config.ts`,
     ], testEnv).completed);

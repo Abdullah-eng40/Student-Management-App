@@ -164,7 +164,8 @@ export function createApplication(actor: Actor, input: z.infer<typeof createSche
     const { rows: [application] } = await connection.query<Pick<Application, "id" | "status">>(
       `insert into school_admin.applications (school_id, campus_id, name, source, class_id, year_id, owner_id, status, field_values)
        select $1,$2,$3,$4,c.id,c.year_id,$6,'enquiry',$7
-       from school_admin.classes c where c.id = $5 returning id, status`,
+       from school_admin.classes c where c.id = $5 and c.archived_at is null
+       for no key update of c returning id, status`,
       [actor.school_id, actor.campus_id, input.name, input.source || null, input.classId, actor.member_id, input.fields ?? {}],
     );
     if (!application) missingRecord();
@@ -264,7 +265,8 @@ export function intakeClasses(actor: Actor) {
   return inScope(actor, async (connection) => (await connection.query<{ id: string; label: string }>(
     `select c.id, c.name || ' · ' || y.name as label from school_admin.classes c
      join school_admin.academic_years y on y.id = c.year_id
-     where y.ends_on >= current_date order by y.starts_on, c.name, c.id`,
+     where c.archived_at is null and y.archived_at is null and y.ends_on >= current_date
+     order by y.starts_on, c.name, c.id`,
   )).rows);
 }
 

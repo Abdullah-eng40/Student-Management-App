@@ -76,15 +76,25 @@ test("FR-STU-006 after the boundary, stale approvals cannot alter committed enro
   const connection = new Client({ connectionString: maintenanceUrl });
   await connection.connect();
   try {
-    await connection.query("update school_admin.academic_years set ends_on = ends_on - 1 where id = $1", [postBoundary.sourceYear]);
-    try {
-      await expectDenied(await actor.post(promotions, operation({
-        action: "approve", previewId: changedCalendar.previewId, enrollmentIds: [postBoundary.enrollment],
-      })), 409);
-      expect(await data(await actor.get(historyPath, historyQuery))).toEqual(originalHistory);
-    } finally {
-      await connection.query("update school_admin.academic_years set ends_on = ends_on + 1 where id = $1", [postBoundary.sourceYear]);
-    }
+    // The class catalog now rejects date edits while a pending rollover exists.
+    await expect(connection.query("update school_admin.academic_years set ends_on = ends_on - 1 where id = $1", [postBoundary.sourceYear]))
+      .rejects.toMatchObject({ code: "23514" });
+    expect(await data(await actor.get(historyPath, historyQuery))).toEqual(originalHistory);
+
+    // Independently simulate a stale stored snapshot using the isolated test-only
+    // maintenance connection. Do not disable the new calendar integrity trigger.
+    await connection.query("update school_admin.promotion_jobs set source_ends_on = source_ends_on - 1 where id = $1", [changedCalendar.previewId]);
+    await expectDenied(await actor.post(promotions, operation({
+      action: "approve", previewId: changedCalendar.previewId, enrollmentIds: [postBoundary.enrollment],
+    })), 409);
+    expect(await data(await actor.get(historyPath, historyQuery))).toEqual(originalHistory);
+    // A legacy preview without any snapshot must also fail closed.
+    await connection.query(`update school_admin.promotion_jobs set source_starts_on = null, source_ends_on = null,
+      target_starts_on = null, target_ends_on = null where id = $1`, [changedCalendar.previewId]);
+    await expectDenied(await actor.post(promotions, operation({
+      action: "approve", previewId: changedCalendar.previewId, enrollmentIds: [postBoundary.enrollment],
+    })), 409);
+    expect(await data(await actor.get(historyPath, historyQuery))).toEqual(originalHistory);
   } finally {
     await connection.end();
   }

@@ -40,12 +40,17 @@ export function announcementsEnabled() {
   return process.env.ANNOUNCEMENTS_ENABLED === "true";
 }
 
+export function classesCatalogEnabled() {
+  return process.env.CLASSES_CALENDAR_STAFF_ENABLED === "true";
+}
+
 export function requireCapability(actor: Actor, capability: Capability) {
   if (!permits(actor.role, capability)) throw new HttpError(403, "FORBIDDEN", "This role cannot access the requested resource.");
   if (capability === "admissions" && !actor.admissions_enabled) {
     throw new HttpError(404, "NOT_FOUND", "The requested resource was not found.");
   }
-  if (capability === "announcements" && !announcementsEnabled()) {
+  if ((capability === "announcements" && !announcementsEnabled()) ||
+      ((capability === "catalog" || capability === "catalog:staff-write") && !classesCatalogEnabled())) {
     throw new HttpError(404, "NOT_FOUND", "The requested resource was not found.");
   }
 }
@@ -54,7 +59,8 @@ export async function requirePageActor(locale: Locale, capability: Capability = 
   const actor = await getActor();
   if (!actor) redirect(`/${locale}/login`);
   if (!permits(actor.role, capability) || (capability === "admissions" && !actor.admissions_enabled)) notFound();
-  if (capability === "announcements" && !announcementsEnabled()) notFound();
+  if ((capability === "announcements" && !announcementsEnabled()) ||
+      ((capability === "catalog" || capability === "catalog:staff-write") && !classesCatalogEnabled())) notFound();
   return actor;
 }
 
