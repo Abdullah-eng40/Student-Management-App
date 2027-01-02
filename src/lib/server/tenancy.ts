@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { verifyManagedAuthIdentity } from "@/lib/supabase/server";
+import { authEmailFlowsEnabled, inviteManagedAuthIdentity, verifyManagedAuthIdentity } from "@/lib/supabase/server";
 import { managedRoles, memberStatuses } from "@/lib/tenancy-permissions";
 import { audit } from "./admissions-data";
 import { conflict, missingRecord } from "./admissions-api";
@@ -13,7 +13,11 @@ const changeMembershipCommand = z.strictObject({
 const provisionMembershipCommand = z.strictObject({
   action: z.literal("provision"), authUserId: z.uuid(), role: z.enum(managedRoles), label: z.string().trim().min(1).max(120),
 });
-export const membershipCommand = z.discriminatedUnion("action", [changeMembershipCommand, provisionMembershipCommand]);
+const inviteMembershipCommand = z.strictObject({
+  action: z.literal("invite"), email: z.email().max(254).transform(value => value.toLowerCase()),
+  role: z.enum(managedRoles), label: z.string().trim().min(1).max(120),
+});
+export const membershipCommand = z.discriminatedUnion("action", [changeMembershipCommand, provisionMembershipCommand, inviteMembershipCommand]);
 export const campusCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("create"), code: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{0,31}$/),
     name: z.string().trim().min(1).max(150), contact: z.string().trim().max(200).optional() }),
@@ -58,6 +62,12 @@ export function listMemberships(actor: Actor) {
 
 export function changeMembership(actor: Actor, command: z.infer<typeof changeMembershipCommand>, requestId: string) {
   return inScope(actor, async (connection) => {
+    if (command.status === "active") {
+      const { rows: [target] } = await connection.query<{ identity: string | null }>(
+        "select school_admin.inactive_member_identity($1,$2) as identity", [actor.session_hash, command.membershipId],
+      );
+      if (target?.identity && !await verifyManagedAuthIdentity(target.identity)) conflict("The staff identity has not been verified by Auth.");
+    }
     const { rows: [result] } = await connection.query<{ result: string }>(
       "select school_admin.change_membership($1,$2,$3,$4) as result",
       [actor.session_hash, command.membershipId, command.role, command.status],
@@ -164,5 +174,21 @@ export function readCampusOverview(actor: Actor) {
         activeMembers: sum.activeMembers + campus.activeMembers,
       }), { activeStudents: 0, activeMembers: 0 }),
     };
+  });
+}
+
+export function inviteMembership(actor: Actor, command: z.infer<typeof inviteMembershipCommand>, requestId: string) {
+  if (!authEmailFlowsEnabled()) throw new HttpError(404, "NOT_FOUND", "Invitation delivery is unavailable.");
+  return inScope(actor, async (connection) => {
+    if (actor.role !== "owner") throw new HttpError(403, "FORBIDDEN", "Invitation requires a scoped owner.");
+    const identity = await inviteManagedAuthIdentity(command.email);
+    if (!identity) conflict("An invitation or account already exists. Use verified identity provisioning rather than resending.");
+    const { rows: [membership] } = await connection.query<{ id: string; role: string; status: string }>(
+      "select * from school_admin.provision_membership($1,$2,$3,$4)",
+      [actor.session_hash, identity, command.role, command.label],
+    );
+    if (!membership || membership.status !== "pending") conflict("Invitation membership could not be recorded. Contact the school administrator.");
+    await audit(connection, actor, "memberships.invite", membership.id, requestId, { role: membership.role, status: membership.status });
+    return membership;
   });
 }
