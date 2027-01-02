@@ -104,9 +104,11 @@ export function previewPromotion(actor: Actor, input: Preview, requestId: string
     });
 
     const { rows: [preview] } = await connection.query<{ id: string }>(
-      `insert into school_admin.promotion_jobs (school_id, campus_id, source_year_id, target_year_id, rows)
-       values ($1, $2, $3, $4, $5) returning id`,
-      [actor.school_id, actor.campus_id, source.id, target.id, JSON.stringify(rows)],
+      `insert into school_admin.promotion_jobs (school_id, campus_id, source_year_id, target_year_id, rows,
+        source_starts_on, source_ends_on, target_starts_on, target_ends_on)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+      [actor.school_id, actor.campus_id, source.id, target.id, JSON.stringify(rows),
+        source.start, source.end, target.start, target.end],
     );
     await audit(connection, actor, "promotion.preview", preview.id, requestId, { count: rows.length });
     const today = await schoolLocalDate(connection, actor);
@@ -122,7 +124,10 @@ export function approvePromotion(actor: Actor, input: Approval, key: string, req
     connection, actor, "promotion.approve", key, { ...input, enrollmentIds: selectedIds }, async () => {
       const { rows: [job] } = await connection.query<{
         rows: PromotionRow[]; source_year_id: string; target_year_id: string; approved_at: Date | null;
-      }>("select rows, source_year_id, target_year_id, approved_at from school_admin.promotion_jobs where id = $1 for update", [input.previewId]);
+        source_starts_on: string | null; source_ends_on: string | null;
+        target_starts_on: string | null; target_ends_on: string | null;
+      }>(`select rows, source_year_id, target_year_id, approved_at, source_starts_on::text, source_ends_on::text,
+        target_starts_on::text, target_ends_on::text from school_admin.promotion_jobs where id = $1 for update`, [input.previewId]);
       if (!job) missingRecord();
       if (job.approved_at) conflict("This preview has already been approved.");
       const byId = new Map(job.rows.map((row) => [row.enrollmentId, row]));
@@ -134,7 +139,11 @@ export function approvePromotion(actor: Actor, input: Approval, key: string, req
       const { rows: years } = await getYears(connection);
       const target = years.find((year) => year.id === job.target_year_id);
       const source = years.find((year) => year.id === job.source_year_id);
-      if (!target || !source || source.end >= target.start) conflict("The selected academic years have changed. Preview again.");
+      if (!target || !source || source.end >= target.start
+        || source.start !== job.source_starts_on || source.end !== job.source_ends_on
+        || target.start !== job.target_starts_on || target.end !== job.target_ends_on) {
+        conflict("The selected academic years have changed. Preview again.");
+      }
       if (await schoolLocalDate(connection, actor) < target.start) {
         conflict("Rollover can only be approved on or after the target academic year starts.");
       }
