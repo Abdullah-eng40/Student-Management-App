@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { sessionState } from "../admissions-promotion/session-state";
+import { pullSchema, workspaceKey } from "../../../src/lib/offline/contracts";
 import { announcements, campusDraft, mutation, oneMinute, origin } from "./fixtures";
 
 test("FR-COM-001 protects the notice workspace and excludes withdrawn and expired cached notices", async ({ browser }) => {
@@ -45,7 +46,16 @@ test("FR-COM-001 protects the notice workspace and excludes withdrawn and expire
     await page.reload();
     await expect(page.getByText("Offline vault locked", {exact:true})).toBeVisible();
     await page.getByLabel("Offline passphrase").fill("synthetic-notice-cache-only");
+    // "Offline copy synced" can refer to the previous projection. Wait for a
+    // successful journal pull after unlock, then for its exclusive persistence lock.
+    const refreshed = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.ok() && url.pathname === "/api/v1/sync/pull" && url.searchParams.has("cursor");
+    });
     await page.getByRole("button", {name:"Unlock device"}).click();
+    const journal = pullSchema.parse((await (await refreshed).json()).data);
+    await page.evaluate(async name => { await navigator.locks.request(name, () => {}); },
+      "school-admin-offline:" + workspaceKey(journal.device.scope));
     await expect(page.getByText("Offline copy synced", {exact:true})).toBeVisible();
     await expect(active.getByText(withdrawn, { exact: true })).toHaveCount(0);
     await expect(active.getByText(expires, { exact: true })).toBeVisible();
