@@ -25,7 +25,7 @@ export const testActors = {
   "other-school": { scope: campuses.b1, canApprove: true },
 } as const;
 
-export type TestActor = keyof typeof testActors | "owner" | "owner-admin" | "cashier" | "cashier-revocation" | "gated" | "expired";
+export type TestActor = keyof typeof testActors | "owner" | "owner-admin" | "cashier" | "cashier-revocation" | "gated" | "expired" | "academic-coordinator";
 
 export const applications = {
   accepted: { id: "10000000-0000-4000-8000-000000000001", admissionNo: "TEST-AD-001", status: "accepted", scope: campuses.a1 },

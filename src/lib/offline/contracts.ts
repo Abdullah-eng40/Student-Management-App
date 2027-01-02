@@ -25,6 +25,22 @@ export const pullSchema = z.object({
 export type TrustedDevice = z.infer<typeof deviceSchema>;
 export type CachedNotice = z.infer<typeof noticeProjection>;
 export type PullPage = z.infer<typeof pullSchema>;
+export const maxOfflineRosterSize = 500;
+export const rosterProjection = z.object({
+  classId: z.uuid(), label: z.string().min(1), savedAt: z.number().int().nonnegative(),
+  students: z.array(z.object({ id: z.uuid(), name: z.string().min(1), admissionNo: z.string().min(1) })).max(maxOfflineRosterSize),
+});
+export const rosterPullSchema = z.object({ device: deviceSchema, roster: rosterProjection });
+export type CachedRoster = z.infer<typeof rosterProjection>;
+export const maxOfflineCatalogSize = 100;
+export const catalogProjection = z.strictObject({
+  date: z.iso.date(), timezone: z.string().min(1).max(100), savedAt: z.number().int().nonnegative(),
+  working: z.boolean().nullable(), override: z.string().min(1).max(120).nullable(),
+  classes: z.array(z.strictObject({ id: z.uuid(), name: z.string().min(1).max(120), year: z.string().min(1).max(120) }))
+    .max(maxOfflineCatalogSize),
+});
+export const catalogPullSchema = z.strictObject({ device: deviceSchema, catalog: catalogProjection });
+export type CachedCatalog = z.infer<typeof catalogProjection>;
 export const draftPayload=z.strictObject({title:z.string().trim().min(1).max(150),description:z.string().trim().min(1).max(5000),expiresAt:z.iso.datetime({offset:true})});
 export const mutationSchema=z.strictObject({mutationId:z.uuid(),entityId:z.uuid(),operation:z.literal("notice.createDraft"),baseVersion:z.literal(0),sequence:z.number().int().positive(),prerequisites:z.array(z.uuid()).max(20),payload:draftPayload});
 export const pushSchema=z.strictObject({deviceId:z.uuid(),mutations:z.array(mutationSchema).min(1).max(20)}).refine(v=>new Set(v.mutations.map(m=>m.mutationId)).size===v.mutations.length);

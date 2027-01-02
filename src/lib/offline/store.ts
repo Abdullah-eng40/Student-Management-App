@@ -1,7 +1,7 @@
 import Dexie, { type Table } from "dexie";
 import { z } from "zod";
 import { createVault, decryptValue, encryptValue, leaseValid, unlockVault, type Ciphertext, type VaultEnvelope } from "./crypto";
-import { cursorSchema, deviceSchema, noticeProjection, pullSchema, sameWorkspace, workspaceKey, draftPayload,mutationResultSchema,type CachedNotice,type TrustedDevice,type WorkspaceScope } from "./contracts";
+import { catalogProjection, catalogPullSchema, type CachedCatalog, cursorSchema, deviceSchema, noticeProjection, pullSchema, rosterProjection, rosterPullSchema, sameWorkspace, workspaceKey, draftPayload,mutationResultSchema,type CachedNotice,type CachedRoster,type TrustedDevice,type WorkspaceScope } from "./contracts";
 import { eligible,outboxEntrySchema,pendingCount,transition,type OutboxEntry } from "./queue";
 
 const dataSchema=z.object({
@@ -11,6 +11,8 @@ const dataSchema=z.object({
   cursor:cursorSchema,
   snapshotAfter:z.uuid().optional(),
   notices:z.array(noticeProjection),
+  roster:rosterProjection.optional(),
+  catalog:catalogProjection.optional(),
   paused:z.boolean(),
   outbox:z.array(outboxEntrySchema).default([]),
 });
@@ -62,7 +64,10 @@ async function api(path:string,body?:object){
   try { response=await fetch(path,{cache:"no-store",signal,
     ...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})}); }
   catch { throw new SyncRequestError(0); }
-  if(!response.ok)throw new SyncRequestError(response.status);
+  if(!response.ok){
+    const payload=z.object({error:z.object({code:z.string()})}).safeParse(await response.json().catch(()=>null));
+    throw new SyncRequestError(response.status,payload.data?.error.code);
+  }
   let payload:unknown;
   try { payload=await response.json(); }
   catch(error){
@@ -76,7 +81,7 @@ async function api(path:string,body?:object){
   return parsed.data;
 }
 class SyncRequestError extends Error{
-  constructor(readonly status:number){super("The server could not confirm this device.");}
+  constructor(readonly status:number,readonly code?:string){super("The server could not confirm this device or request.");}
 }
 function verifyClock(device:TrustedDevice){
   if(Math.abs(Date.now()-device.serverTime)>60_000)throw new Error("Correct the device clock before using offline data.");
@@ -171,9 +176,9 @@ async function withUnlocked<T>(workspace:WorkspaceScope,work:(row:VaultRow,key:C
     throw error;}
   });
 }
-export type VaultStatus={notices:CachedNotice[];lastSynced:number|null;expiresAt:number;paused:boolean;pending:number;history:OutboxEntry[]};
+export type VaultStatus={notices:CachedNotice[];roster?:CachedRoster;catalog?:CachedCatalog;lastSynced:number|null;expiresAt:number;paused:boolean;pending:number;history:OutboxEntry[]};
 function status(data:Projection):VaultStatus{
-  return {notices:data.snapshotAfter||!data.lastSynced?[]:data.notices.filter(n=>Date.parse(n.expiresAt)>Date.now()),lastSynced:data.lastSynced,
+  return {notices:data.snapshotAfter||!data.lastSynced?[]:data.notices.filter(n=>Date.parse(n.expiresAt)>Date.now()),roster:data.roster,catalog:data.catalog,lastSynced:data.lastSynced,
     expiresAt:data.device.lease.expiresAt,paused:data.paused,pending:pendingCount(data.outbox),history:data.outbox.slice(-100)};
 }
 export function readProjection(workspace:WorkspaceScope){
@@ -184,6 +189,63 @@ export function readProjection(workspace:WorkspaceScope){
     return status(data);
   });
 }
+
+export function saveOfflineRoster(workspace: WorkspaceScope, classId: string) {
+  const selected = z.uuid().parse(classId);
+  return withUnlocked(workspace, async (row,key,data,epoch) => {
+    const query = new URLSearchParams({ projection: "roster", deviceId: row.scope.deviceId, classId: selected });
+    let result: z.infer<typeof rosterPullSchema>;
+    try {
+      result = rosterPullSchema.parse(await api(`/api/v1/sync/pull?${query}`));
+    } catch (error) {
+      // A class can close while the device remains trusted. Discard that snapshot without locking the other projections.
+      if (!(error instanceof SyncRequestError) || error.code !== "ROSTER_UNAVAILABLE") throw error;
+      if (data.roster?.classId === selected && epoch === generation) {
+        await save(row,key,{ ...data, roster: undefined, lastSeen: Date.now() });
+        notify();
+      }
+      throw new SyncRequestError(422, error.code);
+    }
+    if (epoch !== generation || !sameWorkspace(result.device.scope, workspace)
+      || result.device.scope.deviceId !== row.scope.deviceId || result.roster.classId !== selected) {
+      throw new Error("Device or class scope changed.");
+    }
+    verifyClock(result.device);
+    const next = { ...data, device: result.device, roster: result.roster, lastSeen: Date.now() };
+    await save(row,key,next);
+    if (epoch !== generation) throw new Error("Offline vault locked.");
+    notify();
+    return status(next);
+  });
+}
+
+export function saveOfflineCatalog(workspace: WorkspaceScope, date: string) {
+  const schoolDate = z.iso.date().parse(date);
+  return withUnlocked(workspace, async (row,key,data,epoch) => {
+    const query = new URLSearchParams({ projection: "catalog", deviceId: row.scope.deviceId, date: schoolDate });
+    let result: z.infer<typeof catalogPullSchema>;
+    try {
+      result = catalogPullSchema.parse(await api(`/api/v1/sync/pull?${query}`));
+    } catch (error) {
+      if (error instanceof SyncRequestError && error.code === "CATALOG_UNAVAILABLE" && data.catalog && epoch === generation) {
+        await save(row,key,{ ...data, catalog: undefined, lastSeen: Date.now() });
+        notify();
+      }
+      throw error;
+    }
+    if (epoch !== generation || !sameWorkspace(result.device.scope, workspace)
+      || result.device.scope.deviceId !== row.scope.deviceId || result.catalog.date !== schoolDate) {
+      throw new Error("Device or catalog scope changed.");
+    }
+    verifyClock(result.device);
+    const next = { ...data, device: result.device, catalog: result.catalog, lastSeen: Date.now() };
+    await save(row,key,next);
+    if (epoch !== generation) throw new Error("Offline vault locked.");
+    notify();
+    return status(next);
+  });
+}
+
 export function syncProjection(workspace:WorkspaceScope){
   return withUnlocked(workspace,async(row,key,data,epoch)=>{
     if(data.paused||!navigator.onLine)return status(data);

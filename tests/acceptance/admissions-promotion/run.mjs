@@ -12,13 +12,14 @@ import EmbeddedPostgres from "embedded-postgres";
 import { Client } from "pg";
 import { origin, syntheticLogin } from "./fixtures.ts";
 import { seedAdmissions } from "./seed.mjs";
+import { seedCatalog } from "../classes-calendar-staff/seed.mjs";
 import { verifyProvisioning, verifyRuntimeGrants } from "./tenancy-db.mjs";
 import { storageFixture } from "./storage-fixture.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const options = process.argv.slice(2);
-const suite = options[0] === "--announcements" ? "announcements" : "admissions-promotion";
-if (suite === "announcements") options.shift();
+const suite = options[0] === "--classes" ? "classes-calendar-staff" : options[0] === "--announcements" ? "announcements" : "admissions-promotion";
+if (suite !== "admissions-promotion") options.shift();
 const mode = options[0] ?? "all";
 if (options.length > 1 || !["all", "api", "browser"].includes(mode)) throw new Error("Choose all, api or browser.");
 const configuration = `tests/acceptance/${suite}`;
@@ -129,8 +130,9 @@ try {
     DATABASE_URL_RUNTIME: `postgresql://admissions_test:${runtimePassword}@127.0.0.1:${adminPort}/postgres`,
     SUPABASE_URL: `http://127.0.0.1:${auth.address().port}`, SUPABASE_AUTH_KEY: syntheticAuthKey, SUPABASE_SERVICE_ROLE_KEY: syntheticStorageKey,
     CRON_SECRET: syntheticCronSecret,
-    ANNOUNCEMENTS_ENABLED: suite === "announcements" ? "true" : "false",
-    OFFLINE_SYNC_ENABLED: suite === "announcements" ? "true" : "false",
+    ANNOUNCEMENTS_ENABLED: suite === "announcements" || suite === "classes-calendar-staff" ? "true" : "false",
+    OFFLINE_SYNC_ENABLED: suite === "announcements" || suite === "classes-calendar-staff" ? "true" : "false",
+    CLASSES_CALENDAR_STAFF_ENABLED: suite === "classes-calendar-staff" ? "true" : "false",
     OFFLINE_LEASE_HOURS: "24",
     NOTICE_LOG_RETENTION_DAYS: "30",
     APP_SESSION_HOURS: "12",
@@ -148,6 +150,7 @@ try {
   if (mode !== "browser") {
     storage.reset();
     await seedAdmissions(db, states);
+    if (suite === "classes-calendar-staff") await seedCatalog(db, states);
     await verifyRuntimeGrants(testEnv.DATABASE_URL_RUNTIME);
     const web = start("node_modules/next/dist/bin/next", ["start", "--hostname", "127.0.0.1", "--port", "3100"], testEnv);
     try {
@@ -163,6 +166,7 @@ try {
   if (mode !== "api") {
     storage.reset();
     await seedAdmissions(db, states);
+    if (suite === "classes-calendar-staff") await seedCatalog(db, states);
     exitCodes.push(await start("node_modules/@playwright/test/cli.js", [
       "test", "--config", `${configuration}/playwright.config.ts`,
     ], testEnv).completed);

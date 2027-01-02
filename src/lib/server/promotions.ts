@@ -30,12 +30,12 @@ export type PromotionRow = Source & { disposition: "promote" | "repeat" | "hold"
 function getYears(connection: PoolClient) {
   return connection.query<Year>(
     `select id, name, starts_on::text as start, ends_on::text as end
-     from school_admin.academic_years order by starts_on`,
+     from school_admin.academic_years where archived_at is null order by starts_on`,
   );
 }
 
 function getClasses(connection: PoolClient) {
-  return connection.query<Class>('select id, year_id as "yearId", name from school_admin.classes order by name, id');
+  return connection.query<Class>('select id, year_id as "yearId", name from school_admin.classes where archived_at is null order by name, id');
 }
 
 function getSources(connection: PoolClient, yearId: string) {

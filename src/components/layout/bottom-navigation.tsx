@@ -27,11 +27,12 @@ export function BottomNavigation({ locale }: { locale: Locale }) {
           const Icon = icons[id];
           const label = copy.tabs[id];
           const nestedHome = id === "home" && ["/admissions", "/students"].some(segment => pathname === href + segment || pathname.startsWith(href + segment + "/"));
+          const nestedClass = id === "classes" && (pathname === `/${locale}/staff` || pathname.startsWith(href + "/"));
           const nestedNotice = id === "announcements" && pathname.startsWith(href + "/");
           const nestedSummary = id === "summary" && (pathname === `/${locale}/settings` || pathname.startsWith(`/${locale}/settings/`));
           return (
             <li key={id}>
-              <Link href={href} aria-label={label.label} aria-current={pathname === href ? "page" : nestedHome || nestedSummary || nestedNotice ? "location" : undefined}>
+              <Link href={href} aria-label={label.label} aria-current={pathname === href ? "page" : nestedHome || nestedSummary || nestedNotice || nestedClass ? "location" : undefined}>
                 <Icon size={20} aria-hidden="true" />
                 {"short" in label ? (
                   <>
